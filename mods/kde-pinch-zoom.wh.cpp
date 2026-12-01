@@ -7,7 +7,7 @@
 // @version         1.2.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
-// @homepage        https://github.com/calinrus-dev/better-magnifier
+// @homepage        https://github.com/calinrus-dev/better-visual
 // @include         explorer.exe
 // @include         magnify.exe
 // @include         control.exe
@@ -67,7 +67,7 @@ The standalone diagnostic included in the repository lists compatible HID
 devices and counts gesture events without storing contact coordinates.
 
 Installation, checks and current limitations:
-https://github.com/calinrus-dev/better-magnifier
+https://github.com/calinrus-dev/better-visual
 */
 // ==/WindhawkModReadme==
 

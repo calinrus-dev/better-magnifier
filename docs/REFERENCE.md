@@ -1,6 +1,6 @@
 # Better Visual reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.2.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-visual/releases/tag/v1.2.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
