@@ -1,6 +1,12 @@
 # Validation
 
-Review date: 26 November 2026.
+Review date: 1 December 2026.
+
+## 1.3.0 status
+
+- **1,107 automated checks passed** (`64` mouse shortcuts, `76` core, `169` runtime/ABI, `121` broker callbacks, `439` native adapter, `25` shell gate, `14` launch feedback, `199` keyboard hold) built with Windhawk 1.7.3 Clang (`-Wall -Wextra -Werror`) and executed under Wine; the `windows-latest` GitHub Actions workflow validates native Windows x64 compilation and all automated test binaries.
+- Automated regression checks cover multi-build symbol eligibility (Windows 10 `19041+` and Windows 11), `GWLP_USERDATA` prologue verification on synthetic PE executable sections, dynamic per-monitor attach and cold-prime auto-promotion, `SaveToRegistry` suppression during pinch/wheel frames, `OptionsKeeper` ABI bounds fail-closed checks, `-1 ms` tick-skew handling in side-wheel replay and button chords, `WM_MOUSEMOVE` fast-path forwarding, and `Decision::radius` consistency.
+- Physical hardware validation of `1.3.0` on Windows (three-finger pinch, mouse wheel and chord, multi-monitor border, and Windows update/restart checks) is pending user testing on Windows.
 
 ## 1.2.0 status
 

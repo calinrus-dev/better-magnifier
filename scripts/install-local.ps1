@@ -5,7 +5,6 @@ param(
     [ValidateSet('On','Off')][string]$Touchpad,
     [ValidateSet('On','Off')][string]$Mouse,
     [ValidateSet('On','Off')][string]$MouseChord,
-    [ValidateSet('On','Off')][string]$DarkMode,
     [ValidateSet('On','Off')][string]$Border,
     [ValidateSet('Red','Blue','Yellow')][string]$BorderColor,
     [ValidateRange(1,100)][Nullable[int]]$WheelStep,
@@ -95,7 +94,7 @@ try {
         }
         $source = Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8
         $version = [regex]::Match($source, '(?m)^// @version\s+(\S+)').Groups[1].Value
-        if ($version -notmatch '^(0\.[345678]\.\d+|1\.\d+\.\d+)$') { throw 'Unsupported Better Visual version.' }
+        if ($version -notmatch '^(0\.[345678]\.\d+|[1-9]\d*\.\d+\.\d+)$') { throw 'Unsupported Better Magnifier version.' }
         $includes = @([regex]::Matches($source, '(?m)^// @include[ \t]+([A-Za-z0-9._-]+\.exe)[ \t]*\r?$') |
             ForEach-Object { $_.Groups[1].Value })
         if ($includes -notcontains 'explorer.exe' -or $includes -notcontains 'magnify.exe') {
@@ -158,9 +157,10 @@ try {
         $settings = $key.CreateSubKey('Settings', $true)
         try {
             $defaults = @{enabled=1; observeOnly=0; sensitivity=100; acceleration=35; invertPinch=0; threshold=3;
-                maxZoom=0; suppressStartupFeedback=1; smoothWheel=1; winWheel=1; wheelWindowSwitch=1; windowButtons=0; disableReading=1; wheelStep=20; instantHorizontalSwitch=1; normalZoomInOverview=1; keyboardInterop=1; keyboardStep=0; keyboardHoldMultiplier=2; hideMagnifier=1; keepPointerStable=1; mouseFollow='edges'; edgeMargin=12;
-                smoothing=0; fallbackHeight=60; debugLogging=0; darkLegacyWindows=1;
+                maxZoom=0; suppressStartupFeedback=1; smoothWheel=1; winWheel=1; wheelWindowSwitch=1; windowButtons=0; disableReading=1; wheelStep=20; instantHorizontalSwitch=1; normalZoomInOverview=1; keyboardInterop=1; keyboardStep=0; keyboardHoldMultiplier=2; hideMagnifier=1; keepPointerStable=1;
+                fallbackHeight=60; debugLogging=0;
                 disableTouchpad=0; disableMouse=0; disableMouseChord=0; hideZoomBorder=0; zoomBorderColor='red'}
+            $settings.DeleteValue('darkLegacyWindows', $false)
             foreach ($name in $defaults.Keys) {
                 if ($null -eq $settings.GetValue($name, $null)) {
                     $kind = if ($defaults[$name] -is [string]) { 'String' } else { 'DWord' }
@@ -171,7 +171,6 @@ try {
             if ($Touchpad) { $settings.SetValue('disableTouchpad', [int]($Touchpad -eq 'Off'), 'DWord') }
             if ($Mouse) { $settings.SetValue('disableMouse', [int]($Mouse -eq 'Off'), 'DWord') }
             if ($MouseChord) { $settings.SetValue('disableMouseChord', [int]($MouseChord -eq 'Off'), 'DWord') }
-            if ($DarkMode) { $settings.SetValue('darkLegacyWindows', [int]($DarkMode -eq 'On'), 'DWord') }
             if ($Border) { $settings.SetValue('hideZoomBorder', [int]($Border -eq 'Off'), 'DWord') }
             if ($BorderColor) { $settings.SetValue('zoomBorderColor', $BorderColor.ToLowerInvariant(), 'String') }
             if ($null -ne $WheelStep) { $settings.SetValue('wheelStep', [int]$WheelStep, 'DWord') }

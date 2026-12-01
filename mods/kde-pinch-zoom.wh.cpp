@@ -1,28 +1,17 @@
 // ==WindhawkMod==
 // @id              kde-pinch-zoom
-// @name            Better Visual
-// @name:es-ES      Better Visual
-// @description     Smooth desktop zoom and system-aware dark mode for Windows dialogs
-// @description:es-ES Zoom fluido del escritorio y tema oscuro para diálogos de Windows
-// @version         1.2.0
+// @name            Better Magnifier
+// @name:es-ES      Better Magnifier
+// @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
+// @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
+// @version         1.3.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
-// @homepage        https://github.com/calinrus-dev/better-visual
+// @homepage        https://github.com/calinrus-dev/better-magnifier
 // @include         explorer.exe
 // @include         magnify.exe
-// @include         control.exe
-// @include         rundll32.exe
-// @include         mmc.exe
-// @include         regedit.exe
-// @include         OptionalFeatures.exe
-// @include         SystemPropertiesAdvanced.exe
-// @include         SystemPropertiesComputerName.exe
-// @include         SystemPropertiesHardware.exe
-// @include         SystemPropertiesPerformance.exe
-// @include         SystemPropertiesProtection.exe
-// @include         SystemPropertiesRemote.exe
 // @architecture    amd64
-// @compilerOptions -DNOMINMAX -static -lhid -lwtsapi32 -lshell32 -ladvapi32 -ldwmapi -lole32 -lgdi32
+// @compilerOptions -DNOMINMAX -static -lhid -lwtsapi32 -lshell32 -ladvapi32 -ldwmapi -lole32
 // @license         GPL-3.0-or-later
 // ==/WindhawkMod==
 
@@ -33,7 +22,7 @@
 
 // ==WindhawkModReadme==
 /*
-# Better Visual
+# Better Magnifier
 
 Spread three fingers to magnify the desktop; pinch them together to zoom out.
 A red screen outline indicates that mouse zoom controls are active. A
@@ -44,18 +33,16 @@ toggle it without changing the current scale. In this mode the main wheel
 zooms, its click resets, and the side wheel scrolls vertically. Win+plus/minus
 also works with the numeric keypad. Use WGC to share at normal scale.
 
-The optional dark theme applies to supported Windows property and Control
-Panel dialogs. It follows Windows app mode and respects contrast themes.
-Windows renders its menus.
 Ctrl+Alt+wheel switches windows. The mouse profile is configurable.
 Two-finger app zoom and Windows three/four-finger swipe settings are untouched.
-Pinch zoom requires a Precision Touchpad and compatible Windows binaries.
-Verified Windows 11 25H2 binaries work offline. A companion in
+Pinch zoom requires a Precision Touchpad and compatible Windows 10/11 x64
+Magnifier/Shell symbols (resolved via Windhawk's symbol cache and Microsoft
+PDBs, with bundled fast-path profiles for verified images). A companion in
 Explorer holds native app-switch/task-view swipes until the gesture is classified.
 Pinches suppress those swipes; vertical swipes use the original Windows handler.
 Horizontal swipes switch windows directly by default (configurable).
-Zoom remains off if that native companion is not loaded. Experimental: validate
-the shell hooks on your machine before relying on this mod.
+Zoom remains off if that native companion is not loaded. Validate the shell
+hooks on your machine before relying on this mod.
 
 Ctrl+Alt+Shift+F10 resets the zoom. Ctrl+Alt+Shift+F9 pauses/resumes the mod.
 Disabling/unloading restores the previous view if the mod still owns it.
@@ -67,7 +54,7 @@ The standalone diagnostic included in the repository lists compatible HID
 devices and counts gesture events without storing contact coordinates.
 
 Installation, checks and current limitations:
-https://github.com/calinrus-dev/better-visual
+https://github.com/calinrus-dev/better-magnifier
 */
 // ==/WindhawkModReadme==
 
@@ -80,20 +67,15 @@ https://github.com/calinrus-dev/better-visual
 - disableTouchpad: false
   $name: Disable touchpad controls
   $name:es-ES: Desactivar controles del touchpad
-  $description: Turns off the three-finger pinch and window switcher using Better Visual. Windows manages touchpad gestures.
+  $description: Turns off the three-finger pinch and window switcher using Better Magnifier. Windows manages touchpad gestures.
 - disableMouse: false
   $name: Disable mouse controls
   $name:es-ES: Desactivar controles del ratón
-  $description: Turns off Better Visual's wheel, button and window shortcuts. Touchpad and keyboard zoom remain available.
+  $description: Turns off Better Magnifier's wheel, button and window shortcuts. Touchpad and keyboard zoom remain available.
 - disableMouseChord: false
   $name: Disable left/right click zoom toggle
   $name:es-ES: Desactivar acorde de clic izquierdo y derecho
   $description: Passes ordinary clicks directly to applications while keeping wheel zoom available.
-- darkLegacyWindows: true
-  $name: Dark mode for classic Windows dialogs
-  $name:es-ES: Modo oscuro para diálogos clásicos de Windows
-  $description: Follows Windows app mode for supported dialogs and respects contrast themes.
-  $description:es-ES: Sigue el modo de aplicaciones de Windows en los diálogos compatibles y respeta los temas de contraste.
 - observeOnly: false
   $name: Observe only (recognition without zoom)
 - sensitivity: 100
@@ -166,9 +148,6 @@ https://github.com/calinrus-dev/better-visual
   - red: Rojo
   - blue: Azul
   - yellow: Amarillo
-- smoothing: 0
-  $name: Smoothing time for standalone API mode (milliseconds)
-  $description: Native mode uses Windows Magnifier animations.
 - fallbackHeight: 60
   $name: Fallback touchpad height (% of width)
   $description: Used only when the HID descriptor omits physical dimensions.
@@ -360,6 +339,7 @@ struct Decision {
     std::optional<double> zoom;
     bool began = false;
     bool beganEnlarging = false;
+    double radius = 0;
 };
 
 inline double wheelZoomLevel(double base, int delta, int step, double maximum) {
@@ -441,22 +421,22 @@ public:
             hasVelocity_ = false;
             phase_ = radius >= 3 ? Phase::Pending : Phase::Rejected;
             lastTime_ = now;
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         if (elapsedMs < 0) elapsedMs = static_cast<double>(now - lastTime_);
         lastTime_ = now;
         if (phase_ == Phase::Swipe || phase_ == Phase::Rejected) {
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         const double scale = radius / radius_;
         if (scale <= 0 || !std::isfinite(scale)) {
             phase_ = Phase::Rejected;
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         const double scaleDelta = std::log(scale / previousScale_);
         if (std::abs(scaleDelta) > 0.5) {
             phase_ = Phase::Rejected;
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         previousScale_ = scale;
         movement_ = {center.x - start_.x, center.y - start_.y};
@@ -464,7 +444,7 @@ public:
         const double spread = std::abs(radius - radius_);
         if (phase_ == Phase::Pending && travel > std::max(2.5, spread * 1.5)) {
             phase_ = Phase::Swipe;
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         bool began = false;
         if (phase_ == Phase::Pending &&
@@ -475,7 +455,7 @@ public:
             began = true;
         }
         if (phase_ != Phase::Pinch) {
-            return {phase_, std::nullopt, false};
+            return {phase_, std::nullopt, false, false, radius};
         }
         double boost = 1;
         if (!began && elapsedMs > 0 && elapsedMs <= 150) {
@@ -488,7 +468,7 @@ public:
         // Integrate from the clamped value so reversing at 100% or the maximum
         // responds on the very next frame instead of traversing a dead zone.
         zoom_ = std::clamp(zoom_ * std::exp(delta * config.sensitivity * boost), 1.0, config.maxZoom);
-        return {phase_, zoom_, began, began && ((scale > 1) != config.invertPinch)};
+        return {phase_, zoom_, began, began && ((scale > 1) != config.invertPinch), radius};
     }
 };
 
@@ -847,7 +827,9 @@ constexpr Plan gatePlan(std::uint32_t found, bool desktop) {
     if (desktop) capabilities |= GateDesktop;
     return {capabilities, true};
 }
-constexpr bool symbolAbiVerifiedOn(std::uint32_t build) { return build == 26200; }
+constexpr bool symbolAbiVerifiedOn(std::uint32_t build, std::uint32_t major = 10) {
+    return major >= 10 && build >= 19041;
+}
 constexpr bool nativeDeclined(std::uint32_t capabilities, long reason) {
     return reason != 0 && !(capabilities & NativeCore);
 }
@@ -969,6 +951,45 @@ bool permitted(HMODULE module, DWORD rva, bool data) {
     }
     return false;
 }
+bool readsWindowUserData(const void* target, HMODULE module) {
+    if (!target || !module) return false;
+    const auto base = reinterpret_cast<ULONG_PTR>(module);
+    const auto address = reinterpret_cast<ULONG_PTR>(target);
+    if (address < base) return false;
+    const auto offset = address - base;
+    if (offset > MAXDWORD) return false;
+    const DWORD rva = static_cast<DWORD>(offset);
+    const auto* nt = headers(module);
+    if (!nt || !rva || !range(rva, 5, nt->OptionalHeader.SizeOfImage)) return false;
+    const auto* sections = IMAGE_FIRST_SECTION(nt);
+    const auto headerOffset = reinterpret_cast<const BYTE*>(sections) - reinterpret_cast<const BYTE*>(module);
+    if (headerOffset < 0 ||
+        static_cast<std::size_t>(headerOffset) + nt->FileHeader.NumberOfSections * sizeof(*sections) >
+            nt->OptionalHeader.SizeOfHeaders)
+        return false;
+    DWORD remaining = 0;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+        const auto& section = sections[i];
+        const DWORD length = std::max(section.Misc.VirtualSize, section.SizeOfRawData);
+        if (rva >= section.VirtualAddress && rva - section.VirtualAddress < length) {
+            if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE)) return false;
+            remaining = length - (rva - section.VirtualAddress);
+            break;
+        }
+    }
+    if (remaining < 5) return false;
+    const std::size_t limit = std::min<std::size_t>(remaining, 64);
+    const auto* bytes = reinterpret_cast<const BYTE*>(target);
+    for (std::size_t i = 0; i + 5 <= limit; ++i) {
+        if (bytes[i] == 0xBA && bytes[i + 1] == 0xEB && bytes[i + 2] == 0xFF &&
+            bytes[i + 3] == 0xFF && bytes[i + 4] == 0xFF)
+            return true;
+        if (i + 6 <= limit && bytes[i] == 0x41 && bytes[i + 1] == 0xB8 && bytes[i + 2] == 0xEB &&
+            bytes[i + 3] == 0xFF && bytes[i + 4] == 0xFF && bytes[i + 5] == 0xFF)
+            return true;
+    }
+    return false;
+}
 bool resolve(HMODULE module, Kind kind, void** targets, std::size_t count) {
     std::fill_n(targets, count, nullptr);
     const auto identity = identify(module);
@@ -987,7 +1008,8 @@ bool canUseSymbols() {
     const auto getVersion = reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
     OSVERSIONINFOW version{};
     version.dwOSVersionInfoSize = sizeof(version);
-    return getVersion && getVersion(&version) == 0 && compatibility::symbolAbiVerifiedOn(version.dwBuildNumber);
+    return getVersion && getVersion(&version) == 0 &&
+           compatibility::symbolAbiVerifiedOn(version.dwBuildNumber, version.dwMajorVersion);
 }
 
 template<std::size_t N>
@@ -1497,6 +1519,13 @@ private:
     bool active_ = false;
     bool unavailable_ = false;
     bool updating_ = false, closeDeferred_ = false;
+    UINT timerInterval_ = 0;
+
+    bool anyZoomedMonitor() const {
+        return std::any_of(monitors_.begin(), monitors_.end(), [](const Monitor& monitor) {
+            return monitor.projection && monitor.projection->view.zoom > 1.0001;
+        });
+    }
 
     class PerMonitorDpi {
         DPI_AWARENESS_CONTEXT previous_ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1660,7 +1689,6 @@ private:
         const auto createInBand = reinterpret_cast<CreateInBand>(GetProcAddress(user, "CreateWindowInBand"));
         if (!registerClass() || (!graphics_ && !createGraphics(color))) return false;
         const auto graphics = graphics_;
-        const auto frame = frame_;
         overlay_ = createOverlay(readBand, createInBand);
         if (!overlay_ || !target_) return false;
         DWORD affinity = WDA_NONE;
@@ -1669,7 +1697,7 @@ private:
             !GetWindowDisplayAffinity(overlay_, &affinity) || affinity != WDA_EXCLUDEFROMCAPTURE ||
             FAILED(graphics->compositor->CreateTargetForHwnd(overlay_, TRUE, &graphics->target)) ||
             FAILED(graphics->compositor->CreateVisual(&graphics->root))) return false;
-        for (const auto& transform : frame) {
+        for (const auto& transform : frame_) {
             Microsoft::WRL::ComPtr<IDCompositionVisual> visual;
             if (FAILED(graphics->compositor->CreateVisual(&visual)) ||
                 FAILED(visual->SetContent(graphics->pixel.Get())) ||
@@ -1726,18 +1754,30 @@ public:
     static constexpr UINT_PTR kTimer = 0x4b5a;
 
     static ReadMonitorTransform resolveMonitorTransform() {
-        // Windows 11 25H2 .9974. Microsoft symbols and the Magnification.dll
-        // caller verify the private getter's amd64 signature on this image.
-        constexpr binary_profiles::Identity identity{{
-            0x73, 0x42, 0xa9, 0x8a, 0xf6, 0x08, 0x65, 0xa3, 0xe0, 0xa1, 0x03, 0x63, 0xd9, 0x9d, 0xf8, 0x15},
-            1, 0x1de000, 0x1bfb6b85};
-        constexpr DWORD rva = 0x8b9c0;
-        const auto user = GetModuleHandleW(L"user32.dll");
-        if (!user || binary_profiles::identify(user) != identity) return nullptr;
-        const auto entry = GetProcAddress(user, "GetMagnificationDesktopMonitorMagnification");
-        if (reinterpret_cast<ULONG_PTR>(entry) != reinterpret_cast<ULONG_PTR>(user) + rva ||
-            !binary_profiles::permitted(user, rva, false)) return nullptr;
-        return reinterpret_cast<ReadMonitorTransform>(entry);
+        static const ReadMonitorTransform cached = []() -> ReadMonitorTransform {
+            const auto user = GetModuleHandleW(L"user32.dll");
+            if (!user) return nullptr;
+            const auto entry = GetProcAddress(user, "GetMagnificationDesktopMonitorMagnification");
+            if (!entry) return nullptr;
+            HMODULE owner = nullptr;
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                    reinterpret_cast<LPCWSTR>(entry), &owner) || !owner)
+                return nullptr;
+            const auto offset = reinterpret_cast<ULONG_PTR>(entry) - reinterpret_cast<ULONG_PTR>(owner);
+            if (offset > MAXDWORD || !binary_profiles::permitted(owner, static_cast<DWORD>(offset), false))
+                return nullptr;
+            const auto fn = reinterpret_cast<ReadMonitorTransform>(entry);
+            const HMONITOR primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+            if (!primary) return nullptr;
+            double scale = 0;
+            int x = 0, y = 0;
+            if (!fn(primary, &scale, &x, &y) || !std::isfinite(scale) || scale < 1.0 || scale > 64.0 ||
+                x <= -262144 || x >= 262144 || y <= -262144 || y >= 262144)
+                return nullptr;
+            return fn;
+        }();
+        return cached;
     }
 
     static std::array<Edge, 4> edges(const RECT& monitor, pinch::View view = {}, bool monitorLocal = false) {
@@ -1796,16 +1836,24 @@ public:
         if (!active) {
             if (std::exchange(active_, false)) {
                 KillTimer(target_, kTimer);
+                timerInterval_ = 0;
                 resetFrame();
             }
             unavailable_ = false;
             return;
         }
+        const auto updateTimer = [&](UINT desired) {
+            if (!active_ || timerInterval_ != desired) {
+                if (!SetTimer(target_, kTimer, desired, nullptr)) return false;
+                timerInterval_ = desired;
+                active_ = true;
+            }
+            return true;
+        };
         if (!active_) {
             // Native panning and animation also happen without a mod command.
             // Read the applied transform on the UI thread only while shown.
-            if (!SetTimer(target_, kTimer, 16, nullptr)) return;
-            active_ = true;
+            if (!updateTimer(16)) return;
         }
         if (unavailable_) return;
         if (update == Update::Device) {
@@ -1834,7 +1882,11 @@ public:
             desktop_ = monitors_.front().bounds;
             for (const auto& monitor : monitors_) UnionRect(&desktop_, &desktop_, &monitor.bounds);
         }
-        if (!sampleViews(read, readMonitor, expectsMonitorZoom) || !target_) return;
+        const bool viewChanged = sampleViews(read, readMonitor, expectsMonitorZoom);
+        if (!target_) return;
+        const UINT desiredInterval = (expectsMonitorZoom || anyZoomedMonitor() || !overlay_) ? 16u : 250u;
+        updateTimer(desiredInterval);
+        if (!viewChanged) return;
         frame_.clear();
         for (const auto& monitor : monitors_) {
             if (!monitor.projection) continue; // Keep the frame off where the transform is unknown.
@@ -1853,6 +1905,7 @@ public:
             }
         }
     }
+    bool pollingIdle() const { return active_ && timerInterval_ > 16; }
     void close() {
         if (target_ && active_) KillTimer(target_, kTimer);
         target_ = nullptr;
@@ -1866,6 +1919,7 @@ public:
         }
         registered_ = false;
         active_ = false;
+        timerInterval_ = 0;
         unavailable_ = false;
         displayPosted_ = devicePosted_ = false;
     }
@@ -1876,6 +1930,8 @@ struct Slot {
     UCHAR reportId;
     HIDP_VALUE_CAPS x;
     HIDP_VALUE_CAPS y;
+    double widthMm = 0;
+    double heightMm = 0;
     bool hasId = false;
     bool hasTip = false;
     bool hasConfidence = false;
@@ -1912,8 +1968,8 @@ bool hasUsage(const HIDP_BUTTON_CAPS& cap, USAGE usage) {
 
 double logicalMinimum(const HIDP_VALUE_CAPS& cap) { return cap.LogicalMin; }
 double logicalMaximum(const HIDP_VALUE_CAPS& cap) {
-    if (cap.LogicalMin >= 0 && cap.LogicalMax < cap.LogicalMin && cap.BitSize <= 32) {
-        return std::pow(2.0, cap.BitSize) - 1;
+    if (cap.LogicalMin >= 0 && cap.LogicalMax < cap.LogicalMin && cap.BitSize > 0 && cap.BitSize <= 32) {
+        return cap.BitSize == 32 ? 4294967295.0 : static_cast<double>((std::uint64_t{1} << cap.BitSize) - 1);
     }
     return cap.LogicalMax;
 }
@@ -2220,17 +2276,17 @@ class WindowSwitcher {
         if (current == target_) finish(WindowActivation::Confirmed);
         else if (!apiValid(target_) || current != origin_ || now < started_ || now - started_ >= 150) finish(WindowActivation::Failed);
     }
-    static BOOL CALLBACK collect(HWND window, LPARAM parameter) {
-        if (!IsWindowVisible(window) || !IsWindowEnabled(window)) return TRUE;
+    static bool isEligibleWindow(HWND window) {
+        if (!IsWindowVisible(window) || !IsWindowEnabled(window)) return false;
         const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        if (style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return TRUE;
-        if (window == GetShellWindow() || window == GetDesktopWindow()) return TRUE;
+        if (style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return false;
+        if (window == GetShellWindow() || window == GetDesktopWindow()) return false;
         wchar_t name[96]{};
         GetClassNameW(window, name, ARRAYSIZE(name));
         for (const auto* excluded : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"Progman", L"WorkerW", L"XamlExplorerHostIslandWindow", L"#32768", L"ComboLBox", L"tooltips_class32"})
-            if (wcscmp(name, excluded) == 0) return TRUE;
+            if (wcscmp(name, excluded) == 0) return false;
         DWORD cloaked = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return TRUE;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
         if (!(style & WS_EX_APPWINDOW)) {
             HWND walk = GetAncestor(window, GA_ROOTOWNER);
             for (unsigned i = 0; walk && i < 32; ++i) {
@@ -2239,17 +2295,19 @@ class WindowSwitcher {
                 walk = popup;
                 if (IsWindowVisible(walk)) break;
             }
-            if (walk && walk != window) return TRUE;
+            if (walk && walk != window) return false;
         }
+        return true;
+    }
+    static BOOL CALLBACK collect(HWND window, LPARAM parameter) {
+        if (!isEligibleWindow(window)) return TRUE;
         auto& windows = *reinterpret_cast<std::vector<std::uintptr_t>*>(parameter);
         windows.push_back(reinterpret_cast<std::uintptr_t>(window));
         return TRUE;
     }
 public:
     static bool eligible(HWND window) {
-        if (!window || !IsWindow(window)) return false;
-        std::vector<std::uintptr_t> found; collect(window, reinterpret_cast<LPARAM>(&found));
-        return !found.empty();
+        return window && IsWindow(window) && isEligibleWindow(window);
     }
     void poll(std::uint64_t now) { std::lock_guard lock(mutex_); pollLocked(now); }
     WindowActivation status(std::uint64_t ticket, std::uint64_t now) {
@@ -2260,6 +2318,7 @@ public:
     }
     WindowAttempt request(int direction, std::uint64_t now) {
         std::vector<std::uintptr_t> windows;
+        windows.reserve(32);
         if (!apiEnumerate(collect, reinterpret_cast<LPARAM>(&windows))) return {};
         HWND target = nullptr; std::uint64_t ticket = 0;
         {
@@ -2387,12 +2446,12 @@ class MouseInputBroker {
                state_->nativeViewMode != 1 && state_->nativeViewMode != 3;
     }
     void replaySideScroll(int delta, unsigned mode, DWORD queuedAt, DWORD now) {
-        if (now - queuedAt > 100 || plainWheel_.load() != mode || !sideScrollAvailable(mode)) return;
+        if (static_cast<LONG>(now - queuedAt) > 100 || plainWheel_.load() != mode || !sideScrollAvailable(mode)) return;
         POINT point{};
         if (!apiCursor(&point) || !canReplayAt(point)) return;
         INPUT input{};
         input.type = INPUT_MOUSE;
-        input.mi.mouseData = static_cast<DWORD>(std::min(-delta, static_cast<int>(std::numeric_limits<SHORT>::max())));
+        input.mi.mouseData = static_cast<DWORD>(std::clamp(-delta, -32767, 32767));
         input.mi.dwFlags = MOUSEEVENTF_WHEEL;
         input.mi.dwExtraInfo = kSideScrollTag;
         if (apiSendInput(1, &input, sizeof(input)) == 0) {
@@ -2443,7 +2502,9 @@ class MouseInputBroker {
         }
         if (wasDown) return pendingButton_ == button;
         if (pendingButton_) {
-            if (chordTimer_ && mayChord && event.time - pendingTime_ <= kChordTime && !movedFromDeferredClick(event.pt) &&
+            const LONG chordDelta = static_cast<LONG>(event.time - pendingTime_);
+            if (chordTimer_ && mayChord && chordDelta >= -16 && chordDelta <= static_cast<LONG>(kChordTime) &&
+                !movedFromDeferredClick(event.pt) &&
                 apiPost(target_, kMouseActionMessage, kToggleZoomAction, 0)) {
                 takePendingButton();
                 chordOwned_ = true;
@@ -2508,7 +2569,7 @@ class MouseInputBroker {
                 owner_->consumeResync();
                 if (down && owner_->chordTimer_) owner_->replayButton();
                 if (event->vkCode == VK_ESCAPE) {
-                    if (down && !owner_->escapeDown_ && owner_->menu_.winOnly() && (owner_->options_.load() & 1u)) {
+                    if (down && !owner_->escapeDown_ && owner_->menu_.winOnly() && (owner_->options_.load(std::memory_order_relaxed) & 1u)) {
                         owner_->setPlainWheel(false);
                         apiPost(owner_->target_, kMouseActionMessage, kExitZoomAction, 0);
                     }
@@ -2532,6 +2593,13 @@ class MouseInputBroker {
         auto* broker = owner_;
         if (code != HC_ACTION || !broker) return apiNext(nullptr, code, message, data);
         const auto* event = reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+        if (message == WM_MOUSEMOVE) {
+            if (broker->chordTimer_ && !(event->flags & LLMHF_INJECTED) && broker->movedFromDeferredClick(event->pt)) {
+                broker->consumeResync();
+                broker->replayButton();
+            }
+            return apiNext(nullptr, code, message, data);
+        }
         if ((event->flags & LLMHF_INJECTED) || event->dwExtraInfo == kSideScrollTag)
             return apiNext(nullptr, code, message, data);
         // Windows labels the mouse messages produced by a pen or touch screen.
@@ -2539,7 +2607,7 @@ class MouseInputBroker {
         constexpr ULONG_PTR tabletMask = 0xffffff00;
         if ((event->dwExtraInfo & tabletMask) == tabletSignature) return apiNext(nullptr, code, message, data);
         broker->consumeResync();
-        const unsigned flags = broker->options_.load();
+        const unsigned flags = broker->options_.load(std::memory_order_relaxed);
         if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_RBUTTONDOWN || message == WM_RBUTTONUP) {
             constexpr unsigned chordRequirements = 9u | kMouseChordFlag;
             const bool mayChord = (flags & chordRequirements) == chordRequirements && broker->menu_.idle() &&
@@ -3333,6 +3401,8 @@ class Host {
                 }
                 if (slot.hasId && slot.hasTip && logicalMaximum(cap) > logicalMinimum(cap) &&
                     logicalMaximum(y) > logicalMinimum(y)) {
+                    slot.widthMm = physicalMillimeters(cap);
+                    slot.heightMm = physicalMillimeters(y);
                     dev.slots.push_back(slot);
                 }
                 break;
@@ -3352,16 +3422,6 @@ class Host {
         if (dev.activeContacts != 3) {
             dev.coldPinchSeed.reset(); dev.waitingForNative = false;
             dev.pendingPinchRadius = 0; dev.pendingPinchRatio = 1;
-        }
-        double radius = 0;
-        if (dev.activeContacts == 3) {
-            pinch::Point center{};
-            for (const auto& contact : contacts) if (contact.down) {
-                center.x += contact.point.x / 3; center.y += contact.point.y / 3;
-            }
-            for (const auto& contact : contacts) if (contact.down)
-                radius += std::pow(contact.point.x - center.x, 2) + std::pow(contact.point.y - center.y, 2);
-            radius = std::sqrt(radius / 3);
         }
         if (paused_ || !sessionActive_ || !touchpadInputSelected() || !config_.keyboardInterop) {
             bridge_.publish(pinch::Phase::Idle, false, false);
@@ -3383,6 +3443,7 @@ class Host {
         auto effective = config_;
         if (config_.keyboardInterop) effective.maxZoom = std::min(effective.maxZoom, 16.0);
         auto decision = dev.recognizer.update(contacts, now, zoom_.current(), effective, elapsedMs);
+        const double radius = decision.radius;
         if (decision.phase == pinch::Phase::Pending) {
             if (before == pinch::Phase::Pending && dev.pendingPinchRadius > 0 && radius > 0) {
                 const double ratio = radius / dev.pendingPinchRadius;
@@ -3525,8 +3586,8 @@ class Host {
             const bool tip = std::find(usages.begin(), end, kTip) != end;
             const bool confident = !slot.hasConfidence ||
                                     std::find(usages.begin(), end, kConfidence) != end;
-            double width = physicalMillimeters(slot.x);
-            double height = physicalMillimeters(slot.y);
+            double width = slot.widthMm;
+            double height = slot.heightMm;
             if (width == 0 || height == 0) {
                 width = 100;
                 height = width * config_.fallbackAspect;
@@ -3603,12 +3664,17 @@ class Host {
                     host->rawInput(reinterpret_cast<HRAWINPUT>(l));
                 // DefWindowProc is required to clean up foreground WM_INPUT.
                 return DefWindowProcW(window, message, w, l);
-            case WM_INPUT_DEVICE_CHANGE:
+            case WM_INPUT_DEVICE_CHANGE: {
                 if (!host->inputRegistered_ || !host->touchpadInputSelected()) return 0;
-                host->devices_.erase(reinterpret_cast<HANDLE>(l));
-                host->resetGestures();
-                if (w == GIDC_REMOVAL) host->zoom_.restore();
+                const auto changedDevice = reinterpret_cast<HANDLE>(l);
+                host->devices_.erase(changedDevice);
+                if (w == GIDC_REMOVAL && (host->activeDevice_ == changedDevice || host->devices_.empty())) {
+                    host->resetGestures();
+                    host->zoom_.restore();
+                    host->bridge_.syncNative();
+                }
                 return 0;
+            }
             case WM_DISPLAYCHANGE:
                 host->wheelFramePeriod_ = 0;
                 host->zoom_.restore();
@@ -3702,7 +3768,7 @@ public:
         : config_(config), readSettings_(readSettings) {}
     bool initialize(HINSTANCE module, HANDLE controllerStop = nullptr) {
         if (!runtimeLease_.acquire(L"Local\\BetterMagnifier.HostOwner")) {
-            log(L"A Better Visual host already owns this session.");
+            log(L"A Better Magnifier host already owns this session.");
             return false;
         }
 #ifdef PINCH_ZOOM_STANDALONE
@@ -3724,7 +3790,7 @@ public:
         if (!RegisterClassW(&windowClass)) return false;
         windowClassModule_ = module;
         // Hidden top-level window also receives session and power broadcasts.
-        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClassName, L"Better Visual",
+        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClassName, L"Better Magnifier",
                                   WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, module, this);
         if (!window_) return false;
         controllerStop_ = controllerStop;
@@ -3875,9 +3941,23 @@ int wmain(int argc, wchar_t** argv) {
                     record->enabled, record->phase, record->reserved,
                     static_cast<unsigned long long>(GetTickCount64() - record->heartbeat));
         runtime::Zoom inspector;
-        if (inspector.initialize()) std::printf("Windows Magnifier: %s; pid=%ld; hidden=%ld; keyboardCommands=%ld; lastError=%ld; actualZoom=%.2f%%\n",
-            mapping.magnifierAvailable() ? "READY" : "NOT LOADED", record->magnifierPid,
-            record->hideUi, record->nativeCommands, record->nativeError, inspector.rendered() * 100);
+        if (inspector.initialize()) {
+            double actualZoom = inspector.rendered();
+            if (actualZoom <= 1.0) {
+                if (const auto readMonitor = runtime::ZoomBorder::resolveMonitorTransform()) {
+                    POINT cursor{};
+                    if (!GetCursorPos(&cursor)) cursor = {};
+                    if (const HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY)) {
+                        double scale = 1.0; int x = 0, y = 0;
+                        if (readMonitor(monitor, &scale, &x, &y) && std::isfinite(scale) && scale >= 1.0 && scale <= 16.0)
+                            actualZoom = scale;
+                    }
+                }
+            }
+            std::printf("Windows Magnifier: %s; pid=%ld; hidden=%ld; keyboardCommands=%ld; lastError=%ld; actualZoom=%.2f%%\n",
+                mapping.magnifierAvailable() ? "READY" : "NOT LOADED", record->magnifierPid,
+                record->hideUi, record->nativeCommands, record->nativeError, actualZoom * 100);
+        }
         std::printf("Pointer protection: available=%d; blocked=%ld; lastOriginRva=0x%lx; threeFingersDown=%ld\n",
                     !!(record->nativeCaps & compatibility::NativePointerGuard),
                     record->blockedCursorMoves, static_cast<unsigned long>(record->lastCursorOrigin), record->down);
@@ -3962,6 +4042,8 @@ static_assert(sizeof(POINT) == 8, "Native CPoint ABI is an 8-byte value");
 using SetOption = void(*)(void*, int, long, bool);
 using GetOption = long(*)(void*, int);
 using GetKeeper = HRESULT(*)(void**);
+using IsPerMonitorEngaged = bool(*)(const void*);
+using SavePerMonitorRegistry = void(*)(const void*);
 Change originalChange = nullptr;
 Run originalRun = nullptr;
 SetLevel setLevel = nullptr;
@@ -3974,6 +4056,8 @@ decltype(&ClipCursor) originalClipCursor = nullptr;
 MoveTo moveTo = nullptr;
 ReadTransform readTransform = nullptr;
 runtime::ZoomBorder::ReadMonitorTransform readMonitorTransform = nullptr;
+IsPerMonitorEngaged isPerMonitorEngaged = nullptr;
+SavePerMonitorRegistry originalSavePerMonitor = nullptr;
 std::atomic<bool> overviewSuspended{false};
 std::optional<pinch::View> overviewView;
 std::atomic<bool> keepPointerStable{true};
@@ -4141,6 +4225,20 @@ bool resolveReadingTargets(HMODULE module, std::array<void*, 3>& targets) {
         for (std::size_t i = 0; i < targets.size(); ++i) targets[i] = reinterpret_cast<BYTE*>(module) + profile.rvas[i];
         return true;
     }
+#ifndef PINCH_ZOOM_STANDALONE
+    constexpr const wchar_t* names[]{
+        L"?RegisterReadFromPointInput@FocusTracker@@QEAAXXZ",
+        L"?SetReadFromPointMouseCursorsUsingControlPanelRegistry@MousePointerStateManager@@AEBA_NXZ",
+        L"?SetReadFromPointMouseCursorsUsingDefaultCursors@MousePointerStateManager@@AEBA_NXZ",
+    };
+    void* resolved[3]{};
+    if (binary_profiles::canUseSymbols() && binary_profiles::resolveSymbols(module, names, resolved) &&
+        resolved[0] && resolved[1] && resolved[2]) {
+        std::copy(std::begin(resolved), std::end(resolved), targets.begin());
+        return true;
+    }
+#endif
+    targets.fill(nullptr);
     return false;
 }
 #ifndef PINCH_ZOOM_NATIVE_TEST
@@ -4163,8 +4261,10 @@ void installReadingHooks(HMODULE module) {
 #endif
 bool symbolUnsupported = false;
 bool hooksAttempted = false;
+bool verifiedUiWindowData = true;
+bool verifiedFullWindowData = true;
 LONG capabilities = 0;
-bool useAuthoritativeUiLevel = false; // Exact native image with an independent per-monitor zoom lifecycle.
+bool useAuthoritativeUiLevel = false; // Native image with an independent per-monitor zoom lifecycle.
 std::atomic<bool> hiding{true};
 std::atomic<bool> visibilityPending{false};
 std::mutex stylesMutex;
@@ -4369,6 +4469,45 @@ bool claimNativeUi() {
 }
 void publish(float level) {
     if (mapping.get()) InterlockedExchange(&mapping.get()->nativeLevel, static_cast<LONG>(std::lround(level * 10000)));
+    if (level > 1.0001f && zoomBorder.pollingIdle()) {
+        if (const HWND target = messageWindow.load()) PostMessageW(target, kRefreshZoomBorder, FALSE, 0);
+    }
+}
+double sampleActiveMonitorZoom() {
+    if (!readMonitorTransform) return 1.0;
+    POINT cursor{};
+    if (!GetCursorPos(&cursor)) cursor = {};
+    const HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    if (!monitor) return 1.0;
+    double scale = 1.0;
+    int x = 0, y = 0;
+    if (!readMonitorTransform(monitor, &scale, &x, &y) || !std::isfinite(scale) || scale < 1.0 || scale > 16.0)
+        return 1.0;
+    return scale;
+}
+void promoteAuthoritativeUiLevel(bridge::Record* state) {
+    useAuthoritativeUiLevel = true;
+    releaseManagedTarget();
+    if (state) InterlockedOr(&state->nativeCaps, compatibility::NativeUiLevel);
+}
+bool perMonitorZoomActive(bridge::Record* state) {
+    if (useAuthoritativeUiLevel) return true;
+    if (isPerMonitorEngaged && nativeSelf.load() && rendererThread.load() == GetCurrentThreadId() &&
+        isPerMonitorEngaged(nativeSelf.load())) {
+        promoteAuthoritativeUiLevel(state);
+        return true;
+    }
+    return false;
+}
+bool validOptionsKeeper(void* keeper) {
+    if (!keeper || !getOption) return false;
+    const long mode = getOption(keeper, 4);
+    const long zoom = getOption(keeper, 14);
+    const long step = getOption(keeper, 20);
+    return mode >= 1 && mode <= 3 && zoom >= 100 && zoom <= 409600 && step >= 1 && step <= 1600;
+}
+void savePerMonitorRegistry(const void* self) {
+    if (!applyingPinch) originalSavePerMonitor(self);
 }
 // Option4 mode names in this verified image:1 Docked,2 Fullscreen,3 Lens
 // (native dispatcher RVA7E858). Only the owner thread inspects native options.
@@ -4384,6 +4523,13 @@ bool refreshControlReady() {
         uiControlReady.store(false);
         InterlockedExchange(&state->magnifierReady, 0);
         InterlockedExchange(&state->nativeError, ERROR_RETRY);
+        refreshNativeVisibility();
+        return false;
+    }
+    if (!validOptionsKeeper(keeper)) {
+        uiControlReady.store(false);
+        InterlockedExchange(&state->magnifierReady, 0);
+        InterlockedExchange(&state->nativeError, ERROR_NOT_SUPPORTED);
         refreshNativeVisibility();
         return false;
     }
@@ -4403,8 +4549,16 @@ bool refreshControlReady() {
     const bool wasReady = uiControlReady.exchange(ready);
     if (ready && !wasReady && !nativeSelf && readTransform) {
         float factor = 1; int x = 0, y = 0;
-        if (readTransform(&factor, &x, &y) && std::isfinite(factor) && factor >= 1 && factor <= 16 && !nativeSelf)
+        if (readTransform(&factor, &x, &y) && std::isfinite(factor) && factor >= 1 && factor <= 16 && !nativeSelf) {
+            if (factor <= 1.0001f) {
+                const double monitorFactor = sampleActiveMonitorZoom();
+                if (monitorFactor > 1.001) {
+                    promoteAuthoritativeUiLevel(state);
+                    factor = static_cast<float>(monitorFactor);
+                }
+            }
             publish(factor); // Adopt the visible baseline without creating zoom or moving the pointer.
+        }
     }
     if (stopping.load() || messageWindow.load() != window || nativeUi.load() != ui) return false;
     InterlockedExchange(&state->magnifierReady, ready ? 1 : 0);
@@ -4489,12 +4643,14 @@ LRESULT CALLBACK uiWindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         }
     } context(message, w, l);
     const LRESULT result = originalUiWindowProc(window, message, w, l);
-    if (message == WM_NULL && !stopping.load()) ensureUi(reinterpret_cast<void*>(windowData(window, GWLP_USERDATA)));
+    if (message == WM_NULL && verifiedUiWindowData && !stopping.load())
+        ensureUi(reinterpret_cast<void*>(windowData(window, GWLP_USERDATA)));
     return result;
 }
 LRESULT CALLBACK fullWindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     const LRESULT result = originalFullWindowProc(window, message, w, l);
-    if (message == WM_NULL) recoverRenderer(reinterpret_cast<void*>(windowData(window, GWLP_USERDATA)));
+    if (message == WM_NULL && verifiedFullWindowData)
+        recoverRenderer(reinterpret_cast<void*>(windowData(window, GWLP_USERDATA)));
     return result;
 }
 BOOL CALLBACK wakeExistingWindow(HWND window, LPARAM) {
@@ -5077,6 +5233,13 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                 refreshNativeVisibility();
                 return 0;
             }
+            if (!validOptionsKeeper(keeper)) {
+                uiControlReady.store(false);
+                InterlockedExchange(&state->magnifierReady, 0);
+                InterlockedExchange(&state->nativeError, ERROR_NOT_SUPPORTED);
+                refreshNativeVisibility();
+                return 0;
+            }
             if (getOption(keeper, 4) != 2) {
                 uiControlReady.store(false);
                 InterlockedExchange(&state->magnifierReady, 0);
@@ -5121,17 +5284,18 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
             }
             const double cap = std::clamp(state->maxZoomPercent / 100.0, 1.0, 16.0);
             level = std::clamp(level, 1.0, cap);
+            bool authoritativeUi = perMonitorZoomActive(state);
             const bool hasRenderer = nativeSelf != nullptr;
-            if (!useAuthoritativeUiLevel && hasRenderer && rendererThread.load() != GetCurrentThreadId()) {
+            if (!authoritativeUi && hasRenderer && rendererThread.load() != GetCurrentThreadId()) {
                 InterlockedExchange(&state->nativeError, ERROR_INVALID_THREAD_ID);
                 return 0;
             }
             const double previous = state->nativeLevel / 10000.0;
             const bool prime = level > 1 && (!hasRenderer || !trackingInitialized.load() || previous <= 1);
             const bool reset = level <= 1 && (previous > 1 || action == 3);
-            const long uiPercent = useAuthoritativeUiLevel
+            const long uiPercent = authoritativeUi
                 ? std::max(level > 1 ? 101L : 100L, (std::lround(level * 10000) + 50) / 100) : 0;
-            double delivered = useAuthoritativeUiLevel ? uiPercent / 100.0 : level;
+            double delivered = authoritativeUi ? uiPercent / 100.0 : level;
             if (prime || reset || std::abs(delivered - previous) >= 0.00005) {
                 struct Applying {
                     bool previous = applyingPinch;
@@ -5145,9 +5309,9 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                 if (applyingTouchpadPinch && originalClipCursor && holdPointer()) originalClipCursor(nullptr);
                 long percent = static_cast<long>(std::lround(level * 100));
                 if (prime) percent = std::max(101L, percent);
-                if (useAuthoritativeUiLevel) {
-                    // The verified native UI dispatches through the active
-                    // viewport and needs the previous option for its transition.
+                if (authoritativeUi) {
+                    // The native UI dispatches through the active viewport
+                    // and needs the previous option for its transition.
                     const auto expectedUi = nativeUi.load();
                     const auto expectedWindow = messageWindow.load();
                     releaseManagedTarget(); // Let the UI finish its deferred renderer callbacks.
@@ -5166,37 +5330,64 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                     // window/renderer has not yet been observed at cold 100%.
                     InterlockedExchange(&state->startAtNormal, 0);
                     if (reset) uiPrimeBlocked.store(false);
-                    originalOption(keeper, 14, percent, false);
                     const unsigned generationBeforeUi = rendererGeneration.load();
-                    setLevel(nativeUi, percent);
-                    delivered = percent / 100.0;
-                    if (prime && (!nativeSelf || rendererThread.load() != GetCurrentThreadId())) {
-                        uiPrimeBlocked.store(true);
-                        uiControlReady.store(false);
-                        trackingInitialized.store(false);
-                        InterlockedExchange(&state->magnifierReady, 0);
-                        InterlockedExchange(&state->nativeError, ERROR_RETRY);
-                        refreshNativeVisibility();
-                        return 0; // Keep sequence unacknowledged; no NULL call or automatic retry loop.
-                    }
-                    const bool rendererDeferred = nativeSelf && rendererGeneration.load() == generationBeforeUi;
-                    const bool precisePrime = prime && !action && source != bridge::InputSource::Reset &&
-                                              std::abs(delivered - level) >= 0.000001;
-                    if (rendererDeferred || precisePrime) {
-                        // Native UI can queue the renderer callback in either
-                        // direction. Deliver it before accepting the lease,
-                        // which would otherwise filter that same callback.
-                        if (stopping.load() || !messageWindow || rendererThread.load() != GetCurrentThreadId()) {
-                            InterlockedExchange(&state->nativeError, ERROR_INVALID_THREAD_ID);
-                            return 0;
+                    const auto expectedUi = nativeUi.load();
+                    const auto expectedWindow = messageWindow.load();
+                    setLevel(expectedUi, percent);
+                    if (stopping.load() || nativeUi.load() != expectedUi || messageWindow.load() != expectedWindow)
+                        return 0;
+                    if (prime && !authoritativeUi) {
+                        bool detectedPerMonitor = perMonitorZoomActive(state);
+                        if (!detectedPerMonitor && readTransform && readMonitorTransform) {
+                            float globalFactor = 1; int gx = 0, gy = 0;
+                            if (readTransform(&globalFactor, &gx, &gy) && globalFactor <= 1.0001f &&
+                                sampleActiveMonitorZoom() > 1.001) {
+                                promoteAuthoritativeUiLevel(state);
+                                detectedPerMonitor = true;
+                            }
                         }
-                        originalChange(nativeSelf, static_cast<float>(precisePrime ? level : delivered), nullptr);
+                        if (detectedPerMonitor) {
+                            authoritativeUi = true;
+                            if (!action && !stillOwnsInput()) return 0;
+                            if (getOption(keeper, 14) != percent) {
+                                InterlockedExchange(&state->nativeError, ERROR_RETRY);
+                                return 0;
+                            }
+                            delivered = percent / 100.0;
+                            trackingInitialized.store(delivered > 1 && nativeSelf);
+                        }
                     }
-                    if (precisePrime) {
-                        originalOption(keeper, 14, static_cast<long>(std::lround(level * 100)), false);
-                        delivered = level;
+                    if (!authoritativeUi) {
+                        if (getOption(keeper, 14) != percent) originalOption(keeper, 14, percent, false);
+                        delivered = percent / 100.0;
+                        if (prime && (!nativeSelf || rendererThread.load() != GetCurrentThreadId())) {
+                            uiPrimeBlocked.store(true);
+                            uiControlReady.store(false);
+                            trackingInitialized.store(false);
+                            InterlockedExchange(&state->magnifierReady, 0);
+                            InterlockedExchange(&state->nativeError, ERROR_RETRY);
+                            refreshNativeVisibility();
+                            return 0; // Keep sequence unacknowledged; no NULL call or automatic retry loop.
+                        }
+                        const bool rendererDeferred = nativeSelf && rendererGeneration.load() == generationBeforeUi;
+                        const bool precisePrime = prime && !action && source != bridge::InputSource::Reset &&
+                                                  std::abs(delivered - level) >= 0.000001;
+                        if (rendererDeferred || precisePrime) {
+                            // Native UI can queue the renderer callback in either
+                            // direction. Deliver it before accepting the lease,
+                            // which would otherwise filter that same callback.
+                            if (stopping.load() || !messageWindow || rendererThread.load() != GetCurrentThreadId()) {
+                                InterlockedExchange(&state->nativeError, ERROR_INVALID_THREAD_ID);
+                                return 0;
+                            }
+                            originalChange(nativeSelf, static_cast<float>(precisePrime ? level : delivered), nullptr);
+                        }
+                        if (precisePrime) {
+                            originalOption(keeper, 14, static_cast<long>(std::lround(level * 100)), false);
+                            delivered = level;
+                        }
+                        trackingInitialized.store(prime && nativeSelf);
                     }
-                    trackingInitialized.store(prime && nativeSelf);
                 } else {
                     if (!nativeSelf || rendererThread.load() != GetCurrentThreadId()) {
                         InterlockedExchange(&state->nativeError, ERROR_RETRY);
@@ -5212,7 +5403,7 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
             InterlockedExchange(&state->nativeError, 0);
             acknowledge();
             if (action) { InterlockedIncrement(&state->nativeCommands); InterlockedIncrement(&state->zoomRevision); InterlockedIncrement(&state->inputRevision); }
-            if (!useAuthoritativeUiLevel)
+            if (!authoritativeUi)
                 acceptManagedTarget(action == 3 ? bridge::InputSource::Reset : source, static_cast<float>(delivered));
             refreshControlReady();
         }
@@ -5374,6 +5565,10 @@ bool initialize() {
     capabilities = 0;
     symbolUnsupported = false;
     hooksAttempted = false;
+    verifiedUiWindowData = true;
+    verifiedFullWindowData = true;
+    isPerMonitorEngaged = nullptr;
+    originalSavePerMonitor = nullptr;
     const auto unsupported = [] {
         symbolUnsupported = true;
         InterlockedExchange(&mapping.get()->nativeCaps, 0);
@@ -5395,17 +5590,32 @@ bool initialize() {
         L"?MoveMouse@Magnifier@@IEAAXVCPoint@@@Z",
         L"?MoveTo@FullscreenMagnifier@@AEAAXVCRect@@_N@Z",
         L"?HandleMouseWheelZoom@MagnifierUI@@AEAAXH@Z",
+        L"?s_WindowProc@MagnifierUI@@CA_JPEAUHWND__@@I_K_J@Z",
+        L"?StaticWndProc@FullscreenMagnifier@@CA_JPEAUHWND__@@I_K_J@Z",
+        L"?IsPerMonitorZoomEngaged@FullscreenMagnifier@@AEBA_NXZ",
+        L"?SaveToRegistry@PerMonitorZoomManager@@QEBAXXZ",
     };
     void* targets[12]{};
+    void* savePerMonitorTarget = nullptr;
     const bool profiled = binary_profiles::resolve(module, binary_profiles::Kind::Magnifier, targets, std::size(targets));
     useAuthoritativeUiLevel = profiled && binary_profiles::identify(module) == binary_profiles::magnify9949;
-    if (!profiled) {
-        // Static WndProc names do not prove the window data layout.
+    if (useAuthoritativeUiLevel) {
+        if (binary_profiles::permitted(module, 0x28ab0, false))
+            isPerMonitorEngaged = reinterpret_cast<IsPerMonitorEngaged>(reinterpret_cast<BYTE*>(module) + 0x28ab0);
+        if (binary_profiles::permitted(module, 0x32d40, false))
+            savePerMonitorTarget = reinterpret_cast<BYTE*>(module) + 0x32d40;
+    } else if (!profiled) {
         void* symbols[std::size(names)]{};
         if (!binary_profiles::canUseSymbols() || !binary_profiles::resolveSymbols(module, names, symbols))
             return unsupported();
-        std::copy(std::begin(symbols), std::end(symbols), std::begin(targets));
+        std::copy_n(std::begin(symbols), std::size(targets), std::begin(targets));
+        isPerMonitorEngaged = reinterpret_cast<IsPerMonitorEngaged>(symbols[12]);
+        savePerMonitorTarget = symbols[13];
     }
+    // Verify GWLP_USERDATA layout before Wh_SetFunctionHook rewrites prologues.
+    verifiedUiWindowData = profiled || (targets[10] && binary_profiles::readsWindowUserData(targets[10], module));
+    verifiedFullWindowData = profiled || (targets[11] && binary_profiles::readsWindowUserData(targets[11], module));
+    if (!verifiedFullWindowData) targets[11] = nullptr;
     InterlockedExchange(&mapping.get()->resolverModeNative, profiled ? 1 : 2);
     std::uint32_t found = 0;
     for (unsigned i = 0; i < std::size(targets); ++i) if (targets[i]) found |= compatibility::symbol(i);
@@ -5420,10 +5630,9 @@ bool initialize() {
     if (!api) return unsupported();
     readTransform = reinterpret_cast<ReadTransform>(GetProcAddress(api, "MagGetFullscreenTransform"));
     if (!readTransform) return unsupported();
-    if (useAuthoritativeUiLevel) {
-        readMonitorTransform = runtime::ZoomBorder::resolveMonitorTransform();
-        if (!readMonitorTransform) Wh_Log(L"Per-monitor zoom border transform is unverified on this Windows image.");
-    }
+    readMonitorTransform = runtime::ZoomBorder::resolveMonitorTransform();
+    if (useAuthoritativeUiLevel && !readMonitorTransform)
+        Wh_Log(L"Per-monitor zoom border transform is unverified on this Windows image.");
     moveTo = reinterpret_cast<MoveTo>(targets[8]);
     getOption = reinterpret_cast<GetOption>(targets[2]);
     getKeeper = reinterpret_cast<GetKeeper>(targets[3]);
@@ -5442,9 +5651,10 @@ bool initialize() {
         Wh_SetFunctionHook(targets[2], reinterpret_cast<void*>(readOption), reinterpret_cast<void**>(&getOption)) &&
         (!(plan.capabilities & compatibility::NativeBootstrapRun) ||
             Wh_SetFunctionHook(targets[4], reinterpret_cast<void*>(run), reinterpret_cast<void**>(&originalRun))) &&
+        (!targets[10] ||
+            Wh_SetFunctionHook(targets[10], reinterpret_cast<void*>(uiWindowProc), reinterpret_cast<void**>(&originalUiWindowProc))) &&
         (!(plan.capabilities & compatibility::NativeBootstrapWindows) ||
-            (Wh_SetFunctionHook(targets[10], reinterpret_cast<void*>(uiWindowProc), reinterpret_cast<void**>(&originalUiWindowProc)) &&
-             Wh_SetFunctionHook(targets[11], reinterpret_cast<void*>(fullWindowProc), reinterpret_cast<void**>(&originalFullWindowProc)))) &&
+            Wh_SetFunctionHook(targets[11], reinterpret_cast<void*>(fullWindowProc), reinterpret_cast<void**>(&originalFullWindowProc))) &&
         (!(plan.capabilities & compatibility::NativeKeyboardObserver) ||
             Wh_SetFunctionHook(targets[6], reinterpret_cast<void*>(zoomCommand), reinterpret_cast<void**>(&originalZoomCommand))) &&
         (!(plan.capabilities & compatibility::NativeWheel) ||
@@ -5457,6 +5667,11 @@ bool initialize() {
         InterlockedExchange(&mapping.get()->nativeCaps, 0);
         InterlockedExchange(&mapping.get()->resolverReasonNative, ERROR_GEN_FAILURE);
         return false;
+    }
+    if (savePerMonitorTarget &&
+        !Wh_SetFunctionHook(savePerMonitorTarget, reinterpret_cast<void*>(savePerMonitorRegistry),
+                            reinterpret_cast<void**>(&originalSavePerMonitor))) {
+        Wh_Log(L"Optional per-monitor registry save guard unavailable.");
     }
     installReadingHooks(module);
     available = true;
@@ -5763,11 +5978,17 @@ bool initialize() {
         L"?CancelSwipe@MultitaskingViewGestureHandler@@UEAAJXZ",
         L"?ViewShown@MultitaskingViewVisibilityService@@UEAAXW4MULTITASKING_VIEW_TYPES@@@Z",
         L"?ViewDismissed@MultitaskingViewVisibilityService@@UEAAXW4MULTITASKING_VIEW_TYPES@@@Z",
+        L"?StartSwipe@MultitaskingViewGestureHandler@@UEAAJHHI@Z",
     };
-    void* targets[std::size(names)]{};
+    void* targets[6]{};
     const bool profiled = binary_profiles::resolve(module, binary_profiles::Kind::Shell, targets, std::size(targets));
-    if (!profiled && (!binary_profiles::canUseSymbols() || !binary_profiles::resolveSymbols(module, names, targets)))
-        return unsupported();
+    if (!profiled) {
+        void* symbols[std::size(names)]{};
+        if (!binary_profiles::canUseSymbols() || !binary_profiles::resolveSymbols(module, names, symbols))
+            return unsupported();
+        std::copy_n(std::begin(symbols), std::size(targets), std::begin(targets));
+        if (!targets[0] && symbols[6]) targets[0] = symbols[6];
+    }
     InterlockedExchange(&mapping.get()->resolverModeGate, profiled ? 1 : 2);
     std::uint32_t found = 0;
     for (unsigned i = 0; i < std::size(targets); ++i) if (targets[i]) found |= compatibility::symbol(i);
@@ -5860,14 +6081,6 @@ pinch::Config settings() {
     if (const int step = Wh_GetIntSetting(L"wheelStep"); step > 0) config.wheelStep = std::min(step, 100);
     config.keyboardStep = std::clamp(Wh_GetIntSetting(L"keyboardStep"), 0, 1000);
     config.keyboardHoldMultiplier = std::clamp(Wh_GetIntSetting(L"keyboardHoldMultiplier"), 1, 4);
-    config.edgeMargin = std::clamp(Wh_GetIntSetting(L"edgeMargin"), 0, 40) / 100.0;
-    const auto follow = Wh_GetStringSetting(L"mouseFollow");
-    if (follow) {
-        if (wcscmp(follow, L"proportional") == 0) config.mouseFollow = 1;
-        else if (wcscmp(follow, L"fixed") == 0) config.mouseFollow = 2;
-        Wh_FreeStringSetting(follow);
-    }
-    config.smoothingMs = std::clamp(Wh_GetIntSetting(L"smoothing"), 0, 250);
     config.fallbackAspect = std::clamp(Wh_GetIntSetting(L"fallbackHeight"), 20, 150) / 100.0;
     config.debug = Wh_GetIntSetting(L"debugLogging") != 0;
     return config;
@@ -5942,331 +6155,52 @@ void start() {
 }
 }  // namespace controller
 
-// Native popup menus. UxTheme ordinals are private and must match the offline
-// profile on Windows builds for which their entry points have been verified.
-namespace legacy_dialogs {
-enum class Host { Other, Explorer, Control, Management, Registry };
-Host currentHost = Host::Other;
-std::atomic<bool> enabled{false};
-std::atomic<bool> dark{false};
-constexpr wchar_t kOriginalTitle[] = L"BetterVisual.RestoreLegacyTitle";
-constexpr COLORREF kBackground = RGB(32, 32, 32);
-constexpr COLORREF kField = RGB(44, 44, 44);
-constexpr COLORREF kText = RGB(240, 240, 240);
-constexpr COLORREF kDisabledText = RGB(156, 156, 156);
-constexpr DWORD kImmersiveTitle = 20;
-decltype(&DefDlgProcW) originalDialog = nullptr;
-decltype(&DefWindowProcW) originalWindow = nullptr;
-using OpenTheme = HANDLE(WINAPI*)(HWND, LPCWSTR);
-using OpenThemeDpi = HANDLE(WINAPI*)(HWND, LPCWSTR, UINT);
-OpenTheme originalOpenTheme = nullptr;
-OpenThemeDpi originalOpenThemeDpi = nullptr;
-HMODULE themeLibrary = nullptr;
-
-bool inDirectory(const wchar_t* image, const wchar_t* fileName, const wchar_t* directory) {
-    const std::size_t length = std::wcslen(directory);
-    return _wcsnicmp(image, directory, length) == 0 && image[length] == L'\\' &&
-           _wcsicmp(image + length + 1, fileName) == 0;
-}
-
-bool allowControlApplet(const wchar_t* commandLine, const wchar_t* system) {
-    int count = 0;
-    LPWSTR* args = CommandLineToArgvW(commandLine, &count);
-    if (!args) return false;
-    bool accepted = false;
-    if (count >= 3 && (_wcsicmp(args[1], L"shell32.dll,Control_RunDLL") == 0 ||
-                      inDirectory(args[1], L"shell32.dll,Control_RunDLL", system))) {
-        std::wstring applet(args[2]);
-        if (const auto comma = applet.find(L','); comma != std::wstring::npos) applet.erase(comma);
-        constexpr const wchar_t* names[]{
-            L"appwiz.cpl", L"desk.cpl", L"hdwwiz.cpl", L"inetcpl.cpl", L"intl.cpl", L"main.cpl",
-            L"mmsys.cpl", L"ncpa.cpl", L"powercfg.cpl", L"sysdm.cpl", L"timedate.cpl"};
-        for (const auto* name : names) {
-            if (_wcsicmp(applet.c_str(), name) == 0 || inDirectory(applet.c_str(), name, system)) {
-                accepted = true;
-                break;
-            }
-        }
-    }
-    LocalFree(args);
-    return accepted;
-}
-
-Host findHost(const wchar_t* image, const wchar_t* commandLine) {
-    wchar_t windows[MAX_PATH]{};
-    wchar_t system[MAX_PATH]{};
-    const UINT windowsLength = GetWindowsDirectoryW(windows, ARRAYSIZE(windows));
-    const UINT systemLength = GetSystemDirectoryW(system, ARRAYSIZE(system));
-    if (!windowsLength || windowsLength >= ARRAYSIZE(windows) || !systemLength || systemLength >= ARRAYSIZE(system))
-        return Host::Other;
-    if (inDirectory(image, L"explorer.exe", windows)) return Host::Explorer;
-    if (inDirectory(image, L"regedit.exe", windows)) return Host::Registry;
-    if (inDirectory(image, L"mmc.exe", system)) return Host::Management;
-    if (inDirectory(image, L"rundll32.exe", system))
-        return allowControlApplet(commandLine, system) ? Host::Control : Host::Other;
-    constexpr const wchar_t* controllers[]{
-        L"control.exe", L"OptionalFeatures.exe", L"SystemPropertiesAdvanced.exe", L"SystemPropertiesComputerName.exe",
-        L"SystemPropertiesHardware.exe", L"SystemPropertiesPerformance.exe", L"SystemPropertiesProtection.exe",
-        L"SystemPropertiesRemote.exe"};
-    for (const auto* name : controllers) if (inDirectory(image, name, system)) return Host::Control;
-    return Host::Other;
-}
-
-bool supportedBuild() {
-    using Version = LONG(WINAPI*)(OSVERSIONINFOW*);
-    const auto version = reinterpret_cast<Version>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
-    OSVERSIONINFOW info{};
-    info.dwOSVersionInfoSize = sizeof(info);
-    if (!version || version(&info) != 0 || info.dwBuildNumber < 26100) return false;
-    if (info.dwBuildNumber != 26100 && info.dwBuildNumber != 26200) return info.dwBuildNumber >= 26300;
-    DWORD revision = 0;
-    DWORD size = sizeof(revision);
-    return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR",
-                        RRF_RT_REG_DWORD, nullptr, &revision, &size) == ERROR_SUCCESS && revision >= 6899;
-}
-
-bool sameClass(HWND window, LPCWSTR expected) {
-    wchar_t name[64]{};
-    return window && GetClassNameW(window, name, ARRAYSIZE(name)) > 0 && _wcsicmp(name, expected) == 0;
-}
-
-bool supportedDialog(HWND window) {
-    if (!sameClass(window, L"#32770")) return false;
-    const HWND root = GetAncestor(window, GA_ROOT);
-    if (root != window && !sameClass(root, L"#32770")) return false;
-    // Property sheets contain a standard tab control. Preserve native
-    // DirectUI-based tasks, including Windows' themed file operations.
-    if (FindWindowExW(root, nullptr, L"SysTabControl32", nullptr)) return true;
-    return !FindWindowExW(root, nullptr, L"DirectUIHWND", nullptr) &&
-           !FindWindowExW(root, nullptr, L"DUIViewWndClassName", nullptr);
-}
-
-bool supportedRoot(HWND window) {
-    return supportedDialog(window) ||
-        (currentHost == Host::Registry && sameClass(window, L"RegEdit_RegEdit")) ||
-        (currentHost == Host::Management && sameClass(window, L"MMCMainFrame"));
-}
-
-bool supportedControl(HWND window) {
-    const HWND parent = GetParent(window);
-    return (parent && supportedDialog(parent)) || supportedRoot(GetAncestor(window, GA_ROOT));
-}
-
-void setTitle(HWND window, bool useDark) {
-    if (GetAncestor(window, GA_ROOT) != window) return;
-    const BOOL on = TRUE;
-    const BOOL off = FALSE;
-    if (useDark) {
-        if (GetPropW(window, kOriginalTitle)) return;
-        BOOL wasDark = FALSE;
-        if (FAILED(DwmGetWindowAttribute(window, kImmersiveTitle, &wasDark, sizeof(wasDark))) || wasDark) return;
-        if (SetPropW(window, kOriginalTitle, reinterpret_cast<HANDLE>(1))) {
-            if (FAILED(DwmSetWindowAttribute(window, kImmersiveTitle, &on, sizeof(on))))
-                RemovePropW(window, kOriginalTitle);
-        }
-    } else if (RemovePropW(window, kOriginalTitle)) {
-        DwmSetWindowAttribute(window, kImmersiveTitle, &off, sizeof(off));
-    }
-}
-
-BOOL CALLBACK notifyControl(HWND window, LPARAM) {
-    PostMessageW(window, WM_THEMECHANGED, 0, 0);
-    return TRUE;
-}
-
-BOOL CALLBACK refreshWindow(HWND window, LPARAM flags) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(window, &pid);
-    if (pid != GetCurrentProcessId() || !supportedRoot(window)) return TRUE;
-    setTitle(window, flags != 0);
-    notifyControl(window, 0);
-    EnumChildWindows(window, notifyControl, 0);
-    RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
-    return TRUE;
-}
-
-bool systemDark() {
-    HIGHCONTRASTW contrast{};
-    contrast.cbSize = sizeof(contrast);
-    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) ||
-        (contrast.dwFlags & HCF_HIGHCONTRASTON))
-        return false;
-    DWORD light = 1, size = sizeof(light);
-    return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) == ERROR_SUCCESS &&
-           size == sizeof(light) && light == 0;
-}
-
-void refreshTheme() {
-    const bool useDark = enabled.load(std::memory_order_relaxed) && systemDark();
-    const bool previous = dark.exchange(useDark, std::memory_order_relaxed);
-    if (previous == useDark) return;
-    if (themeLibrary) EnumWindows(refreshWindow, static_cast<LPARAM>(useDark));
-}
-
-void setEnabled(bool setting) {
-    enabled.store(setting, std::memory_order_relaxed);
-    refreshTheme();
-}
-
-LRESULT colors(UINT message, HDC dc, HWND control) {
-    if (!dc) return 0;
-    if (message == WM_CTLCOLORSTATIC && sameClass(control, L"Static")) {
-        const auto style = GetWindowLongPtrW(control, GWL_STYLE) & SS_TYPEMASK;
-        if (style == SS_ICON || style == SS_BITMAP || style == SS_ENHMETAFILE ||
-            style == SS_OWNERDRAW || style >= SS_ETCHEDHORZ) return 0;
-    }
-    const bool field = message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX || sameClass(control, L"Edit");
-    const COLORREF background = field ? kField : kBackground;
-    SetTextColor(dc, control && !IsWindowEnabled(control) ? kDisabledText : kText);
-    SetBkColor(dc, background);
-    SetDCBrushColor(dc, background);
-    return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
-}
-
-LRESULT WINAPI dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (dark.load(std::memory_order_relaxed)) {
-        if (message == WM_CTLCOLORDLG || message == WM_CTLCOLORSTATIC || message == WM_CTLCOLOREDIT ||
-            message == WM_CTLCOLORBTN || message == WM_CTLCOLORLISTBOX) {
-            if (supportedDialog(window))
-                if (const auto result = colors(message, reinterpret_cast<HDC>(w), reinterpret_cast<HWND>(l))) return result;
-        } else if ((message == WM_INITDIALOG || (message == WM_SHOWWINDOW && w)) && supportedDialog(window)) {
-            setTitle(window, true);
-        }
-    }
-    [[clang::musttail]] return originalDialog(window, message, w, l);
-}
-
-LRESULT WINAPI window(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
-    if ((message == WM_SETTINGCHANGE || message == WM_SYSCOLORCHANGE || message == WM_THEMECHANGED) &&
-        GetAncestor(hwnd, GA_ROOT) == hwnd) refreshTheme();
-    if (dark.load(std::memory_order_relaxed) && (message == WM_SHOWWINDOW || message == WM_NCACTIVATE) &&
-        supportedRoot(hwnd)) setTitle(hwnd, true);
-    [[clang::musttail]] return originalWindow(hwnd, message, w, l);
-}
-
-LPCWSTR darkClass(LPCWSTR requested) {
-    if (!requested) return nullptr;
-#define BETTER_VISUAL_THEME(name) if (_wcsicmp(requested, L##name) == 0) return L"DarkMode_DarkTheme::" L##name
-    BETTER_VISUAL_THEME("Button");
-    BETTER_VISUAL_THEME("ComboBox");
-    BETTER_VISUAL_THEME("Edit");
-    BETTER_VISUAL_THEME("Header");
-    BETTER_VISUAL_THEME("ListView");
-    BETTER_VISUAL_THEME("ListBox");
-    BETTER_VISUAL_THEME("Progress");
-    BETTER_VISUAL_THEME("ScrollBar");
-    BETTER_VISUAL_THEME("Status");
-    BETTER_VISUAL_THEME("Tab");
-    BETTER_VISUAL_THEME("Toolbar");
-    BETTER_VISUAL_THEME("Trackbar");
-    BETTER_VISUAL_THEME("TreeView");
-    BETTER_VISUAL_THEME("UpDown");
-#undef BETTER_VISUAL_THEME
-    return nullptr;
-}
-
-HANDLE WINAPI open(HWND hwnd, LPCWSTR classes) {
-    if (dark.load(std::memory_order_relaxed)) {
-        const auto name = darkClass(classes);
-        if (name && supportedControl(hwnd))
-            if (const auto theme = originalOpenTheme(hwnd, name)) return theme;
-    }
-    [[clang::musttail]] return originalOpenTheme(hwnd, classes);
-}
-
-HANDLE WINAPI openDpi(HWND hwnd, LPCWSTR classes, UINT dpi) {
-    if (dark.load(std::memory_order_relaxed)) {
-        const auto name = darkClass(classes);
-        if (name && supportedControl(hwnd))
-            if (const auto theme = originalOpenThemeDpi(hwnd, name, dpi)) return theme;
-    }
-    [[clang::musttail]] return originalOpenThemeDpi(hwnd, classes, dpi);
-}
-
-bool initialize(Host host) {
-    if (host == Host::Other || !supportedBuild()) return false;
-    const HMODULE library = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!library) return false;
-    const auto theme = GetProcAddress(library, "OpenThemeData");
-    const auto perDpi = GetProcAddress(library, "OpenThemeDataForDpi");
-    if (!theme) { FreeLibrary(library); return false; }
-    currentHost = host;
-    themeLibrary = library;
-    const bool dialogInstalled = Wh_SetFunctionHook(reinterpret_cast<void*>(DefDlgProcW), reinterpret_cast<void*>(dialog),
-                                                   reinterpret_cast<void**>(&originalDialog));
-    const bool windowInstalled = Wh_SetFunctionHook(reinterpret_cast<void*>(DefWindowProcW), reinterpret_cast<void*>(window),
-                                                   reinterpret_cast<void**>(&originalWindow));
-    const bool themesInstalled = Wh_SetFunctionHook(reinterpret_cast<void*>(theme), reinterpret_cast<void*>(open),
-                                                   reinterpret_cast<void**>(&originalOpenTheme));
-    const bool dpiInstalled = perDpi && Wh_SetFunctionHook(reinterpret_cast<void*>(perDpi), reinterpret_cast<void*>(openDpi),
-                                                         reinterpret_cast<void**>(&originalOpenThemeDpi));
-    if (dialogInstalled || windowInstalled || themesInstalled || dpiInstalled) return true;
-    FreeLibrary(std::exchange(themeLibrary, nullptr));
-    return false;
-}
-
-void stop() {
-    setEnabled(false);
-    if (const HMODULE library = std::exchange(themeLibrary, nullptr)) FreeLibrary(library);
-}
-} // namespace legacy_dialogs
-
 bool runZoomController = false;
-bool dormantThemeHost = false;
 
-bool darkThemeSelected() {
-    return Wh_GetIntSetting(L"darkLegacyWindows") != 0;
-}
-void updateLegacyTheme() {
-    legacy_dialogs::setEnabled(darkThemeSelected());
-}
-void stopLegacyTheme() {
-    legacy_dialogs::stop();
+bool inSystemFolder(const wchar_t* image, const wchar_t* fileName, const wchar_t* folder) {
+    const std::size_t length = std::wcslen(folder);
+    return length > 0 && _wcsnicmp(image, folder, length) == 0 && image[length] == L'\\' &&
+           _wcsicmp(image + length + 1, fileName) == 0;
 }
 
 BOOL Wh_ModInit() {
     DWORD session = 0;
     if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !session) return FALSE;
-    wchar_t path[MAX_PATH];
+    wchar_t path[MAX_PATH]{};
     const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
     if (!length || length >= ARRAYSIZE(path)) return FALSE;
-    const wchar_t* const separator = wcsrchr(path, L'\\');
-    const wchar_t* const leaf = separator ? separator + 1 : path;
-    if (_wcsicmp(leaf, L"magnify.exe") == 0) {
+    wchar_t windowsDir[MAX_PATH]{};
+    wchar_t systemDir[MAX_PATH]{};
+    const UINT windowsLength = GetWindowsDirectoryW(windowsDir, ARRAYSIZE(windowsDir));
+    const UINT systemLength = GetSystemDirectoryW(systemDir, ARRAYSIZE(systemDir));
+    if (!windowsLength || windowsLength >= ARRAYSIZE(windowsDir) ||
+        !systemLength || systemLength >= ARRAYSIZE(systemDir)) {
+        return FALSE;
+    }
+    if (inSystemFolder(path, L"magnify.exe", systemDir)) {
         if (magnifier::initialize()) return TRUE;
         return magnifier::symbolUnsupported && !magnifier::hooksAttempted;
     }
-    const auto host = legacy_dialogs::findHost(path, GetCommandLineW());
-    if (host == legacy_dialogs::Host::Other) return FALSE;
-    if (host != legacy_dialogs::Host::Explorer && !darkThemeSelected()) {
-        dormantThemeHost = true;
-        return TRUE;
-    }
-    const bool themeAvailable = legacy_dialogs::initialize(host);
-    Wh_Log(L"Legacy dialog styling available=%d.", themeAvailable);
-    if (host != legacy_dialogs::Host::Explorer) return themeAvailable;
+    if (!inSystemFolder(path, L"explorer.exe", windowsDir)) return FALSE;
 
-    // Secondary Explorer processes can theme their own windows while the
-    // desktop shell alone owns the zoom controller and gesture hooks.
+    // Only the desktop shell owns the zoom controller and gesture hooks;
+    // secondary Explorer folder processes unload cleanly without hooks.
     DWORD shellOwner = 0;
     if (const HWND shellWindow = GetShellWindow()) GetWindowThreadProcessId(shellWindow, &shellOwner);
-    if (shellOwner && shellOwner != GetCurrentProcessId()) return themeAvailable;
+    if (shellOwner && shellOwner != GetCurrentProcessId()) return FALSE;
     if (!shellOwner) {
         int count = 0;
         const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
-        if (!args) return themeAvailable;
+        if (!args) return FALSE;
         const bool startupShell = count == 1 || (count == 2 && _wcsicmp(args[1], L"/nouaccheck") == 0);
         LocalFree(args);
-        if (!startupShell) return themeAvailable;
+        if (!startupShell) return FALSE;
     }
     if (native_gate::initialize() || (native_gate::symbolUnsupported && !native_gate::hooksAttempted)) {
         runZoomController = true;
         return TRUE;
     }
     native_gate::stop();
-    if (!native_gate::hooksAttempted) return themeAvailable;
-    stopLegacyTheme();
     return FALSE;
 }
 void Wh_ModAfterInit() {
@@ -6275,7 +6209,6 @@ void Wh_ModAfterInit() {
         magnifier::afterInit();
         return;
     }
-    updateLegacyTheme();
     if (runZoomController) {
         native_gate::ready();
         controller::start();
@@ -6291,11 +6224,6 @@ BOOL Wh_ModSettingsChanged(BOOL* reload) {
         magnifier::refreshBorderSettings();
         return TRUE;
     }
-    if (dormantThemeHost) {
-        *reload = darkThemeSelected();
-        return TRUE;
-    }
-    updateLegacyTheme();
     if (runZoomController) controller::reloadSettings();
     return TRUE;
 }
@@ -6304,7 +6232,6 @@ void Wh_ModBeforeUninit() {
 }
 void Wh_ModUninit() {
     if (magnifier::role) { magnifier::stop(); return; }
-    stopLegacyTheme();
     if (runZoomController && controller::stop()) native_gate::stop();
 }
 

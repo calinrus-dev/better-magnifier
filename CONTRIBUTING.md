@@ -1,4 +1,4 @@
-# Contributing to Better Visual
+# Contributing to Better Magnifier
 
 [Home](README.md) · [Reference](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
 

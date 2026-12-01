@@ -54,7 +54,7 @@ function Invoke-Test([string]$Name, [string]$Source, [string[]]$Flags = @(), [st
 
 Invoke-Test 'mouse-shortcut-tests' 'tests\mouse_shortcut_tests.cpp'
 Invoke-Test 'core-tests' 'tests\core_tests.cpp'
-$links = @('-lhid', '-lwtsapi32', '-lshell32', '-luser32', '-ladvapi32', '-ldwmapi', '-lole32', '-lgdi32')
+$links = @('-lhid', '-lwtsapi32', '-lshell32', '-luser32', '-ladvapi32', '-ldwmapi', '-lole32')
 $winFlags = @('-municode') + $links
 $hostExe = Join-Path $buildPath 'pinch-zoom-host.exe'
 $modDll = Join-Path $buildPath 'kde-pinch-zoom.dll'

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — 2026-12-01
+
+- Renamed back to **Better Magnifier**. Local installs preserve `local@kde-pinch-zoom` and existing zoom/input settings.
+- Removed legacy dialog dark mode (`darkLegacyWindows`), classic applet `@include` targets, unused `smoothing`/`mouseFollow`/`edgeMargin` setting reads, and `-lgdi32`. Secondary Explorer folder processes unload immediately without hooks.
+- Removed the Windows build `26200` hard-lock: symbol resolution works across Windows 10 (2004+, build `19041+`) and Windows 11 x64 via Windhawk's cache and Microsoft PDBs, including `s_WindowProc`/`StaticWndProc` reload recovery (verified by `GWLP_USERDATA` prologue scan), click-to-read hooks, 4- and 5-argument `StartSwipe`, and `OptionsKeeper` range validation.
+- Discovers and live-probes `GetMagnificationDesktopMonitorMagnification` dynamically from `user32.dll` and auto-promotes to authoritative UI-level per-monitor zoom at runtime (`IsPerMonitorZoomEngaged` or live monitor-scale probe), while suppressing `PerMonitorZoomManager::SaveToRegistry` writes during pinch and wheel updates.
+- Hot-path fixes and optimizations: `WM_MOUSEMOVE` fast-path for high-polling mice, signed tick-skew handling in side-wheel scrolling and button chords, precomputed HID slot physical dimensions and deduplicated pinch radius math, adaptive 16 ms / 250 ms `ZoomBorder` polling when idle at 100 %, zero-allocation window eligibility, and scoped HID arrival/removal handling.
+
 ## 1.2.0 — 2026-11-26
 
 - Adds verified local Magnify and Explorer profiles for Windows 11 25H2, build 26200.9974. Pinch and wheel use the Magnifier path that sets the active monitor's level.

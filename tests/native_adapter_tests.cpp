@@ -1114,5 +1114,85 @@ int wmain() {
                 "a synchronized reset keeps its priority without marking an unfinished level as posted");
         state.requestWriting = 0;
     }
+    {
+        // Runtime ABI checks: per-monitor auto-promotion, registry save guard,
+        // verifiedUiWindowData guard, and validOptionsKeeper fail-closed bounds.
+        double monitorScale = 1.0;
+        static double* activeMonitorScale = nullptr;
+        activeMonitorScale = &monitorScale;
+        const auto mockMonitorRead = [](HMONITOR, double* scale, int* x, int* y) -> BOOL {
+            *scale = *activeMonitorScale; *x = 0; *y = 0; return TRUE;
+        };
+        const auto origReadTransform = magnifier::readTransform;
+        const auto origReadMonitor = magnifier::readMonitorTransform;
+        const auto origGetOption = magnifier::getOption;
+        const auto origSavePerMonitor = magnifier::originalSavePerMonitor;
+        static int perMonitorSaves = 0;
+        perMonitorSaves = 0;
+        magnifier::originalSavePerMonitor = [](const void*) { ++perMonitorSaves; };
+        magnifier::readTransform = readView;
+        magnifier::readMonitorTransform = mockMonitorRead;
+
+        // 1. Dynamic attach promotion when classic readTransform stays 1.0 but active monitor is 2.40.
+        prepareCold();
+        magnifier::useAuthoritativeUiLevel = false;
+        magnifier::ensureUi(reinterpret_cast<void*>(0x1000));
+        magnifier::uiControlReady.store(false);
+        visibleView = {1.0, 0, 0};
+        monitorScale = 2.4;
+        require(magnifier::refreshControlReady() && magnifier::useAuthoritativeUiLevel &&
+                (state.nativeCaps & compatibility::NativeUiLevel) && state.nativeLevel == 24000,
+                "attaching to an already per-monitor zoomed desktop auto-promotes authoritative UI level");
+
+        // 2. Dynamic cold-prime promotion on an unprofiled build when setLevel updates monitorScale > 1.
+        prepareCold();
+        magnifier::useAuthoritativeUiLevel = false;
+        visibleView = {1.0, 0, 0};
+        monitorScale = 1.0;
+        magnifier::setLevel = [](void* self, long value) {
+            apply(self, value);
+            *activeMonitorScale = value / 100.0;
+            visibleView.zoom = 1.0; // Global sensor remains at 1.0 in per-monitor mode.
+        };
+        deliver(12500, 910);
+        require(magnifier::useAuthoritativeUiLevel && (state.nativeCaps & compatibility::NativeUiLevel) &&
+                state.nativeLevel == 12500 && state.appliedSequence == 910,
+                "first cold prime auto-promotes per-monitor mode when only the active monitor scales");
+        magnifier::setLevel = apply;
+
+        // 3. savePerMonitorRegistry suppresses registry writes during applyingPinch.
+        magnifier::applyingPinch = true;
+        magnifier::savePerMonitorRegistry(reinterpret_cast<const void*>(0x1000));
+        magnifier::applyingPinch = false;
+        require(perMonitorSaves == 0, "per-monitor registry save is skipped during managed pinch/wheel frames");
+        magnifier::savePerMonitorRegistry(reinterpret_cast<const void*>(0x1000));
+        require(perMonitorSaves == 1, "native per-monitor commands still persist registry settings");
+
+        // 4. verifiedUiWindowData = false skips GWLP_USERDATA recovery while keeping HotkeyContext.
+        magnifier::originalUiWindowProc = windowBackend;
+        magnifier::windowData = existingObject;
+        magnifier::nativeUi.store(nullptr);
+        magnifier::verifiedUiWindowData = false;
+        magnifier::uiWindowProc(nullptr, WM_NULL, 0, 0);
+        require(magnifier::nativeUi.load() == nullptr,
+                "unverified s_WindowProc layout does not dereference GWLP_USERDATA on WM_NULL");
+        magnifier::verifiedUiWindowData = true;
+        magnifier::uiWindowProc(nullptr, WM_NULL, 0, 0);
+        require(magnifier::nativeUi.load() == reinterpret_cast<void*>(0x6789),
+                "verified s_WindowProc recovers UI pointer via GWLP_USERDATA");
+
+        // 5. validOptionsKeeper fails closed when OptionsKeeper returns out-of-range ABI garbage.
+        magnifier::getOption = [](void*, int name) -> long {
+            return name == 4 ? 99 : name == 14 ? 100 : 100;
+        };
+        require(!magnifier::refreshControlReady() && !state.magnifierReady && state.nativeError == ERROR_NOT_SUPPORTED,
+                "out-of-range OptionsKeeper ABI fails closed without writing options");
+
+        magnifier::getOption = origGetOption;
+        magnifier::readTransform = origReadTransform;
+        magnifier::readMonitorTransform = origReadMonitor;
+        magnifier::originalSavePerMonitor = origSavePerMonitor;
+        magnifier::useAuthoritativeUiLevel = false;
+    }
     std::cout << checks << " native adapter checks passed; fake backend; desktop unchanged\n";
 }

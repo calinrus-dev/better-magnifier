@@ -567,6 +567,27 @@ int wmain(int argc, wchar_t** argv) {
                 "data targets require writable aligned storage");
         debug->AddressOfRawData = profile.identity.imageSize - 8;
         require(!binary_profiles::identify(module), "truncated CodeView records cannot be read outside the image");
+        sections[0].Characteristics = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
+        sections[0].VirtualAddress = 0x2000;
+        sections[0].Misc.VirtualSize = 0x100;
+        BYTE* fn = image.data() + 0x2010;
+        fn[0] = 0x48; fn[1] = 0x83; fn[2] = 0xEC; fn[3] = 0x28;
+        fn[4] = 0xBA; fn[5] = 0xEB; fn[6] = 0xFF; fn[7] = 0xFF; fn[8] = 0xFF; // mov edx, -21
+        require(binary_profiles::readsWindowUserData(fn, module),
+                "symbol WndProc reading GWLP_USERDATA via edx passes prologue check");
+        fn[4] = 0x41; fn[5] = 0xB8; fn[6] = 0xEB; fn[7] = 0xFF; fn[8] = 0xFF; fn[9] = 0xFF; // mov r8d, -21
+        require(binary_profiles::readsWindowUserData(fn, module),
+                "symbol WndProc reading GWLP_USERDATA via r8d passes prologue check");
+        fn[4] = 0x90; fn[5] = 0x90;
+        require(!binary_profiles::readsWindowUserData(fn, module),
+                "arbitrary executable function without GWLP_USERDATA is rejected");
+        BYTE* nearEnd = image.data() + 0x20FC;
+        nearEnd[0] = 0xBA; nearEnd[1] = 0xEB; nearEnd[2] = 0xFF; nearEnd[3] = 0xFF;
+        require(!binary_profiles::readsWindowUserData(nearEnd, module),
+                "prologue scan never reads past executable section boundary");
+        sections[0].Characteristics = IMAGE_SCN_MEM_READ;
+        require(!binary_profiles::readsWindowUserData(fn, module),
+                "non-executable memory never passes WndProc verification");
     }
     {
         HostFixture fixture(70);

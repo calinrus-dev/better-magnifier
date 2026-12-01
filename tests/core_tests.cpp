@@ -34,9 +34,11 @@ pinch::Config config = [] { pinch::Config value; value.acceleration = 0; value.m
 int main() {
     test("spread produces continuous proportional zoom", [] {
         pinch::Recognizer r;
-        r.update(fingers(), 0, 1, config);
+        const auto pending = r.update(fingers(), 0, 1, config);
+        near(pending.radius, 15 * std::sqrt(2.0 / 3.0), 0.0001);
         auto result = r.update(fingers(1.1), 16, 1, config);
         require(result.began && result.zoom.has_value(), "pinch not activated");
+        near(result.radius, 16.5 * std::sqrt(2.0 / 3.0), 0.0001);
         near(*result.zoom, 1);  // Crossing the threshold must not jump the view.
         result = r.update(fingers(1.25), 32, *result.zoom, config);
         require(!result.began, "pinch began twice");
@@ -497,9 +499,12 @@ int main() {
         require(!launch.mayLaunch(9000), "Win Esc before READY still causes startup retries");
         launch.request(); require(launch.mayLaunch(9000), "fresh physical input cannot recover after early close");
     });
-    test("live symbols are allowed in the verified Windows build family", [] {
-        require(compatibility::symbolAbiVerifiedOn(26200) && !compatibility::symbolAbiVerifiedOn(26100) &&
-                !compatibility::symbolAbiVerifiedOn(26300), "an unknown OS family needs an exact verified image");
+    test("live symbols are allowed across supported Windows 10 and 11 build families", [] {
+        for (const std::uint32_t build : {19041u, 19045u, 22000u, 22621u, 22631u, 26100u, 26200u, 26300u, 27800u}) {
+            require(compatibility::symbolAbiVerifiedOn(build), "supported Windows build rejected");
+        }
+        require(!compatibility::symbolAbiVerifiedOn(18363) && !compatibility::symbolAbiVerifiedOn(26200, 9),
+                "unsupported OS version unexpectedly accepted");
     });
     test("missing optional native symbols preserve the continuous core", [] {
         constexpr auto all = (1u << 12) - 1;

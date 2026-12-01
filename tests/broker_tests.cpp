@@ -514,5 +514,24 @@ int wmain() {
         f.key(VK_LWIN, false);
         require(releaseMasks.empty(), "a reset that was not consumed cannot acquire release mask debt");
     }
+    {
+        BrokerFixture f;
+        f.broker.setPlainWheel(true);
+        require(f.mouse(WM_MOUSEHWHEEL, 30) == 1, "side scroll queues for negative-skew check");
+        runtime::InputBrokerTestAccess::replaySideScroll(f.broker, threadPosts.back(), static_cast<DWORD>(-1));
+        require(sends.size() == 1 && sends[0].inputs[0].mi.dwFlags == MOUSEEVENTF_WHEEL,
+                "a 1 ms tick skew behind the posted message timestamp does not drop side scrolling");
+    }
+    {
+        BrokerFixture f;
+        require(f.pointer(WM_LBUTTONDOWN, 100) == 1 && f.pointer(WM_RBUTTONDOWN, 99) == 1 &&
+                posts.size() == 1 && posts[0].w == runtime::kToggleZoomAction && sends.empty(),
+                "a simultaneous chord tolerates 1 ms backward driver timestamp jitter");
+    }
+    {
+        BrokerFixture f;
+        require(f.mouse(WM_MOUSEMOVE) == kPassed && keyReads == 0 && sends.empty(),
+                "WM_MOUSEMOVE fast path forwards without reading keys when no chord is pending");
+    }
     std::cout << checks << " real broker callback checks passed; fake Win32 endpoints; no hooks or input injection\n";
 }
