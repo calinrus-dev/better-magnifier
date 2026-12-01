@@ -585,5 +585,11 @@ int main() {
         near(coalesced.goal(), fine.goal());
         near(coalesced.goal(), 1.25 * std::pow(1.20, 2.5));
     });
+    test("WindowCycle wraps arbitrarily large negative steps safely", [] {
+        pinch::WindowCycle cycle;
+        const std::vector<std::uintptr_t> windows{10, 20};
+        require(cycle.next(windows, 10, -3) == 20, "negative step larger than list size failed to wrap");
+        require(cycle.next(windows, 10, -4) == 10, "even negative multiple failed to wrap");
+    });
     std::cout << passed << " tests passed\n";
 }

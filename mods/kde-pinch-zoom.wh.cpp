@@ -207,7 +207,7 @@ public:
             reset();
             return std::nullopt;
         }
-        if (expected_ && (now - started_ > 50 ||
+        if (expected_ && ((now >= started_ && now - started_ > 50) ||
                           (scan_ && report.scan && scan_ != report.scan))) {
             reset();
         }
@@ -275,7 +275,7 @@ public:
     void request() { requested_ = true; attempts_ = 0; lastAttempt_ = 0; }
     void resetAttempts() { attempts_ = 0; } // Preserve an intentional close.
     bool mayLaunch(std::uint64_t now) const {
-        return requested_ && attempts_ < 3 && (!attempted_ || now - lastAttempt_ >= 1500);
+        return requested_ && attempts_ < 3 && (!attempted_ || (now >= lastAttempt_ && now - lastAttempt_ >= 1500));
     }
     void attempted(std::uint64_t now) { lastAttempt_ = now; attempted_ = true; ++attempts_; }
 };
@@ -285,7 +285,6 @@ struct Config {
     double acceleration = 0.35;
     double threshold = 0.03;
     double maxZoom = 4096.0;
-    double smoothingMs = 0;
     double fallbackAspect = 0.60;
     bool enabled = true;
     bool touchpadControls = true;
@@ -307,8 +306,6 @@ struct Config {
     bool normalZoomInOverview = true;
     int keyboardStep = 0;
     int keyboardHoldMultiplier = 2;
-    int mouseFollow = 0;  // edges, proportional, fixed
-    double edgeMargin = 0.12;
 
     bool managesZoom() const { return enabled && !observeOnly && keyboardInterop; }
     bool mouseWheelEnabled() const { return mouseControls && smoothWheel; }
@@ -410,7 +407,8 @@ public:
             radius += dx * dx + dy * dy;
         }
         radius = std::sqrt(radius / 3);
-        if (phase_ == Phase::Idle || ids != ids_ || now - lastTime_ > kPinchFrameTimeoutMs) {
+        if (phase_ == Phase::Idle || ids != ids_ ||
+            (now >= lastTime_ && now - lastTime_ > kPinchFrameTimeoutMs)) {
             ids_ = ids;
             start_ = center;
             movement_ = {};
@@ -590,7 +588,7 @@ public:
         const auto found = std::find(order_.begin(), order_.end(), current);
         const int size = static_cast<int>(order_.size());
         const int index = found == order_.end() ? (step > 0 ? -1 : 0) : static_cast<int>(found - order_.begin());
-        return order_[static_cast<std::size_t>((index + step + size) % size)];
+        return order_[static_cast<std::size_t>(((index + step) % size + size) % size)];
     }
     // Selecting a candidate is not activation. Failed or deferred attempts must
     // not change the cycle's acknowledged foreground window.
@@ -923,7 +921,8 @@ std::optional<Identity> identify(HMODULE module) {
     const auto* entries = reinterpret_cast<const IMAGE_DEBUG_DIRECTORY*>(base + directory.VirtualAddress);
     for (std::size_t i = 0; i < directory.Size / sizeof(*entries); ++i) {
         const auto& entry = entries[i];
-        if (entry.Type != IMAGE_DEBUG_TYPE_CODEVIEW || entry.SizeOfData < 24 || !range(entry.AddressOfRawData, entry.SizeOfData, size)) continue;
+        if (entry.Type != IMAGE_DEBUG_TYPE_CODEVIEW || entry.SizeOfData < 24 || !entry.AddressOfRawData ||
+            !range(entry.AddressOfRawData, entry.SizeOfData, size)) continue;
         const auto* data = base + entry.AddressOfRawData;
         if (data[0] != 'R' || data[1] != 'S' || data[2] != 'D' || data[3] != 'S') continue;
         Identity result;
@@ -978,13 +977,20 @@ bool readsWindowUserData(const void* target, HMODULE module) {
         }
     }
     if (remaining < 5) return false;
-    const std::size_t limit = std::min<std::size_t>(remaining, 64);
+    const std::size_t limit = std::min<std::size_t>(remaining, 192);
     const auto* bytes = reinterpret_cast<const BYTE*>(target);
-    for (std::size_t i = 0; i + 5 <= limit; ++i) {
+    std::size_t scanLimit = limit;
+    for (std::size_t i = 0; i + 4 <= limit; ++i) {
+        if (bytes[i] == 0xCC && bytes[i + 1] == 0xCC && bytes[i + 2] == 0xCC && bytes[i + 3] == 0xCC) {
+            scanLimit = i;
+            break;
+        }
+    }
+    for (std::size_t i = 0; i + 5 <= scanLimit; ++i) {
         if (bytes[i] == 0xBA && bytes[i + 1] == 0xEB && bytes[i + 2] == 0xFF &&
             bytes[i + 3] == 0xFF && bytes[i + 4] == 0xFF)
             return true;
-        if (i + 6 <= limit && bytes[i] == 0x41 && bytes[i + 1] == 0xB8 && bytes[i + 2] == 0xEB &&
+        if (i + 6 <= scanLimit && bytes[i] == 0x41 && bytes[i + 1] == 0xB8 && bytes[i + 2] == 0xEB &&
             bytes[i + 3] == 0xFF && bytes[i + 4] == 0xFF && bytes[i + 5] == 0xFF)
             return true;
     }
@@ -1130,6 +1136,10 @@ inline bool pinchFrameFresh(Record& record, std::uint64_t now) {
     const auto captured = static_cast<std::uint64_t>(InterlockedCompareExchange64(&record.pinchFrameTime, 0, 0));
     return captured && (captured > now || now - captured <= pinch::kPinchFrameTimeoutMs);
 }
+inline bool heartbeatFresh(Record& record, std::uint64_t now = GetTickCount64()) {
+    const auto heartbeat = static_cast<std::uint64_t>(InterlockedCompareExchange64(&record.heartbeat, 0, 0));
+    return heartbeat && (heartbeat >= now || now - heartbeat <= 250);
+}
 // The mouse broker and native UI can produce wheel input. The host consumes one bounded
 // packet per frame; no per-delta posted messages can starve WM_TIMER.
 inline bool enqueueWheel(Record* record, int delta, LONG revision, std::uint64_t now) {
@@ -1169,6 +1179,25 @@ class Mapping {
     mutable DWORD shellPid_ = 0;
     mutable HANDLE magnifierProcess_ = nullptr;
     mutable DWORD magnifierPid_ = 0;
+
+    static bool processAlive(DWORD pid, HANDLE& cachedHandle, DWORD& cachedPid) {
+        if (!pid) {
+            if (cachedHandle) { CloseHandle(cachedHandle); cachedHandle = nullptr; }
+            cachedPid = 0;
+            return false;
+        }
+        if (pid != cachedPid || !cachedHandle) {
+            if (cachedHandle) { CloseHandle(cachedHandle); cachedHandle = nullptr; }
+            cachedHandle = OpenProcess(SYNCHRONIZE, FALSE, pid);
+            cachedPid = cachedHandle ? pid : 0;
+        }
+        if (!cachedHandle) return false;
+        if (WaitForSingleObject(cachedHandle, 0) == WAIT_TIMEOUT) return true;
+        CloseHandle(cachedHandle);
+        cachedHandle = nullptr;
+        cachedPid = 0;
+        return false;
+    }
 public:
     bool open() {
         if (record_) return true;
@@ -1191,12 +1220,7 @@ public:
     bool magnifierProcessAlive() const {
         if (!record_) return false;
         const auto pid = static_cast<DWORD>(InterlockedCompareExchange(&record_->magnifierPid, 0, 0));
-        if (pid != magnifierPid_) {
-            if (magnifierProcess_) CloseHandle(magnifierProcess_);
-            magnifierProcess_ = OpenProcess(SYNCHRONIZE, FALSE, pid);
-            magnifierPid_ = pid;
-        }
-        return magnifierProcess_ && WaitForSingleObject(magnifierProcess_, 0) == WAIT_TIMEOUT;
+        return processAlive(pid, magnifierProcess_, magnifierPid_);
     }
     bool magnifierAvailable() const {
         return record_ && InterlockedCompareExchange(&record_->magnifierReady, 0, 0) && magnifierProcessAlive();
@@ -1248,7 +1272,7 @@ public:
     void syncNative() { if (record_) { InterlockedIncrement(&record_->syncRequest); wake(); } }
     bool threeContacts() const { return record_ && InterlockedCompareExchange(&record_->down, 0, 0) != 0; }
     bool hostAvailable() const {
-        if (!record_ || GetTickCount64() - static_cast<ULONGLONG>(InterlockedCompareExchange64(&record_->heartbeat, 0, 0)) > 250) return false;
+        if (!record_ || !heartbeatFresh(*record_)) return false;
         DWORD owner = 0;
         const auto window = reinterpret_cast<HWND>(InterlockedCompareExchange64(&record_->hostWindow, 0, 0));
         return window && GetWindowThreadProcessId(window, &owner) && owner == static_cast<DWORD>(record_->shellPid);
@@ -1256,12 +1280,7 @@ public:
     bool gateAvailable() const {
         if (!record_ || !InterlockedCompareExchange(&record_->gateReady, 0, 0)) return false;
         const auto pid = static_cast<DWORD>(InterlockedCompareExchange(&record_->shellPid, 0, 0));
-        if (pid != shellPid_) {
-            if (shellProcess_) CloseHandle(shellProcess_);
-            shellProcess_ = OpenProcess(SYNCHRONIZE, FALSE, pid);
-            shellPid_ = pid;
-        }
-        return shellProcess_ && WaitForSingleObject(shellProcess_, 0) == WAIT_TIMEOUT;
+        return processAlive(pid, shellProcess_, shellPid_);
     }
     void publish(pinch::Phase phase, bool down, bool enabled, std::uint64_t captured = 0) {
         if (!record_) return;
@@ -1278,8 +1297,7 @@ public:
         if (record_) InterlockedExchange64(&record_->heartbeat, static_cast<LONG64>(GetTickCount64()));
     }
     pinch::Phase phase(bool finishing = false) const {
-        if (!record_ || !InterlockedCompareExchange(&record_->enabled, 0, 0) ||
-            GetTickCount64() - static_cast<ULONGLONG>(InterlockedCompareExchange64(&record_->heartbeat, 0, 0)) > 250) {
+        if (!record_ || !InterlockedCompareExchange(&record_->enabled, 0, 0) || !heartbeatFresh(*record_)) {
             return pinch::Phase::Swipe; // No live host: preserve native handling.
         }
         if (!finishing && !InterlockedCompareExchange(&record_->down, 0, 0)) return pinch::Phase::Pending;
@@ -1520,6 +1538,7 @@ private:
     bool unavailable_ = false;
     bool updating_ = false, closeDeferred_ = false;
     UINT timerInterval_ = 0;
+    std::atomic<bool> pollingIdle_{false};
 
     bool anyZoomedMonitor() const {
         return std::any_of(monitors_.begin(), monitors_.end(), [](const Monitor& monitor) {
@@ -1746,6 +1765,8 @@ private:
     void failed() {
         unavailable_ = true;
         if (target_) KillTimer(target_, kTimer);
+        timerInterval_ = 0;
+        pollingIdle_.store(false, std::memory_order_relaxed);
         resetFrame();
         log(L"Could not draw the capture-excluded zoom border.");
     }
@@ -1754,7 +1775,7 @@ public:
     static constexpr UINT_PTR kTimer = 0x4b5a;
 
     static ReadMonitorTransform resolveMonitorTransform() {
-        static const ReadMonitorTransform cached = []() -> ReadMonitorTransform {
+        static const ReadMonitorTransform candidate = []() -> ReadMonitorTransform {
             const auto user = GetModuleHandleW(L"user32.dll");
             if (!user) return nullptr;
             const auto entry = GetProcAddress(user, "GetMagnificationDesktopMonitorMagnification");
@@ -1767,17 +1788,27 @@ public:
             const auto offset = reinterpret_cast<ULONG_PTR>(entry) - reinterpret_cast<ULONG_PTR>(owner);
             if (offset > MAXDWORD || !binary_profiles::permitted(owner, static_cast<DWORD>(offset), false))
                 return nullptr;
-            const auto fn = reinterpret_cast<ReadMonitorTransform>(entry);
-            const HMONITOR primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-            if (!primary) return nullptr;
-            double scale = 0;
-            int x = 0, y = 0;
-            if (!fn(primary, &scale, &x, &y) || !std::isfinite(scale) || scale < 1.0 || scale > 64.0 ||
-                x <= -262144 || x >= 262144 || y <= -262144 || y >= 262144)
-                return nullptr;
-            return fn;
+            return reinterpret_cast<ReadMonitorTransform>(entry);
         }();
-        return cached;
+        if (!candidate) return nullptr;
+        static std::atomic<int> state{0}; // 0 untested, 1 verified, -1 ABI rejected
+        const int current = state.load(std::memory_order_acquire);
+        if (current > 0) return candidate;
+        if (current < 0) return nullptr;
+        const HMONITOR primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        if (!primary) return nullptr;
+        double scale = 0;
+        int x = 0, y = 0;
+        // Before MagInitialize runs, Windows returns FALSE (ERROR_NOT_READY).
+        // Retry on later probes instead of caching a transient failure forever.
+        if (!candidate(primary, &scale, &x, &y)) return nullptr;
+        if (!std::isfinite(scale) || scale < 1.0 || scale > 64.0 ||
+            x <= -262144 || x >= 262144 || y <= -262144 || y >= 262144) {
+            state.store(-1, std::memory_order_release);
+            return nullptr;
+        }
+        state.store(1, std::memory_order_release);
+        return candidate;
     }
 
     static std::array<Edge, 4> edges(const RECT& monitor, pinch::View view = {}, bool monitorLocal = false) {
@@ -1837,6 +1868,7 @@ public:
             if (std::exchange(active_, false)) {
                 KillTimer(target_, kTimer);
                 timerInterval_ = 0;
+                pollingIdle_.store(false, std::memory_order_relaxed);
                 resetFrame();
             }
             unavailable_ = false;
@@ -1847,6 +1879,7 @@ public:
                 if (!SetTimer(target_, kTimer, desired, nullptr)) return false;
                 timerInterval_ = desired;
                 active_ = true;
+                pollingIdle_.store(desired > 16, std::memory_order_relaxed);
             }
             return true;
         };
@@ -1905,7 +1938,7 @@ public:
             }
         }
     }
-    bool pollingIdle() const { return active_ && timerInterval_ > 16; }
+    bool pollingIdle() const { return pollingIdle_.load(std::memory_order_relaxed); }
     void close() {
         if (target_ && active_) KillTimer(target_, kTimer);
         target_ = nullptr;
@@ -1920,6 +1953,7 @@ public:
         registered_ = false;
         active_ = false;
         timerInterval_ = 0;
+        pollingIdle_.store(false, std::memory_order_relaxed);
         unavailable_ = false;
         displayPosted_ = devicePosted_ = false;
     }
@@ -2446,7 +2480,8 @@ class MouseInputBroker {
                state_->nativeViewMode != 1 && state_->nativeViewMode != 3;
     }
     void replaySideScroll(int delta, unsigned mode, DWORD queuedAt, DWORD now) {
-        if (static_cast<LONG>(now - queuedAt) > 100 || plainWheel_.load() != mode || !sideScrollAvailable(mode)) return;
+        const LONG age = static_cast<LONG>(now - queuedAt);
+        if (age < -16 || age > 100 || plainWheel_.load() != mode || !sideScrollAvailable(mode)) return;
         POINT point{};
         if (!apiCursor(&point) || !canReplayAt(point)) return;
         INPUT input{};
@@ -2593,8 +2628,13 @@ class MouseInputBroker {
         auto* broker = owner_;
         if (code != HC_ACTION || !broker) return apiNext(nullptr, code, message, data);
         const auto* event = reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+        // Windows labels the mouse messages produced by a pen or touch screen.
+        constexpr ULONG_PTR tabletSignature = 0xff515700;
+        constexpr ULONG_PTR tabletMask = 0xffffff00;
         if (message == WM_MOUSEMOVE) {
-            if (broker->chordTimer_ && !(event->flags & LLMHF_INJECTED) && broker->movedFromDeferredClick(event->pt)) {
+            if (broker->chordTimer_ && !(event->flags & LLMHF_INJECTED) &&
+                (event->dwExtraInfo & tabletMask) != tabletSignature &&
+                broker->movedFromDeferredClick(event->pt)) {
                 broker->consumeResync();
                 broker->replayButton();
             }
@@ -2602,9 +2642,6 @@ class MouseInputBroker {
         }
         if ((event->flags & LLMHF_INJECTED) || event->dwExtraInfo == kSideScrollTag)
             return apiNext(nullptr, code, message, data);
-        // Windows labels the mouse messages produced by a pen or touch screen.
-        constexpr ULONG_PTR tabletSignature = 0xff515700;
-        constexpr ULONG_PTR tabletMask = 0xffffff00;
         if ((event->dwExtraInfo & tabletMask) == tabletSignature) return apiNext(nullptr, code, message, data);
         broker->consumeResync();
         const unsigned flags = broker->options_.load(std::memory_order_relaxed);
@@ -2615,9 +2652,8 @@ class MouseInputBroker {
                 compatibility::mouseZoomAllowed(static_cast<std::uint32_t>(broker->state_->nativeCaps),
                                                  broker->state_->resolverReasonNative, broker->state_->nativeError);
             if (broker->primaryEvent(message, *event, mayChord)) return 1;
-        } else if (broker->chordTimer_ &&
-                   (message != WM_MOUSEMOVE || broker->movedFromDeferredClick(event->pt))) {
-            // A drag or another mouse action needs the original button down immediately.
+        } else if (broker->chordTimer_) {
+            // Another mouse action needs the original button down immediately.
             broker->replayButton();
         }
         if (message == WM_MOUSEHWHEEL) {
@@ -2834,6 +2870,9 @@ class Host {
     std::optional<ModeSuppression> modeSuppression_;
     bool zoomInputEnabled() const {
         return sessionActive_ && !paused_ && config_.managesZoom();
+    }
+    bool touchpadGateEnabled() const {
+        return (!window_ || inputRegistered_) && zoomInputEnabled() && config_.touchpadControls;
     }
     void publishZoomMode(bool active) {
         mouseInput_.setPlainWheel(active && config_.mouseWheelEnabled());
@@ -3068,7 +3107,7 @@ class Host {
     void releaseAbandonedPinch(HANDLE device) {
         if (activeDevice_ != device) return;
         activeDevice_ = nullptr;
-        bridge_.publish(pinch::Phase::Idle, false, zoomInputEnabled());
+        bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
         zoom_.end();
         bridge_.syncNative();
     }
@@ -3085,13 +3124,12 @@ class Host {
         }
         activeDevice_ = nullptr;
         zoom_.end();
-        bridge_.publish(pinch::Phase::Idle, false, zoomInputEnabled());
+        bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
         bridge_.syncNative();
     }
     void render(std::uint64_t now, bool deliverInput = true) {
         if (deliverInput) releaseExpiredPinch(now);
-        if (!zoom_.tick(static_cast<double>(now - lastTick_), config_.smoothingMs,
-                        config_.mouseFollow, config_.edgeMargin)) restartGestureTracking();
+        if (!zoom_.tick(static_cast<double>(now - lastTick_), 0)) restartGestureTracking();
         updateZoomMode();
         if (observedRevision_ != zoom_.revision()) {
             observedRevision_ = zoom_.revision();
@@ -3174,7 +3212,7 @@ class Host {
             nativeLaunch_.resetAttempts();
         }
         bridge_.configure(interactiveConfig());
-        bridge_.publish(pinch::Phase::Idle, false, false);
+        bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
     }
     void refreshSession(std::uint64_t now, bool force = false) {
         if (!force && ((wtsRegistered_ && sessionSnapshot_) || now - lastSessionRefresh_ < 1000)) return;
@@ -3248,7 +3286,7 @@ class Host {
 
     void resetGestures() {
         cancelWheel();
-        bridge_.publish(pinch::Phase::Idle, false, false);
+        bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
         activeDevice_ = nullptr;
         for (auto& [id, dev] : devices_) {
             (void)id;
@@ -3582,7 +3620,7 @@ class Host {
                 releaseAbandonedPinch(handle);
                 return;
             }
-            const auto end = usages.begin() + usageCount;
+            const auto end = usages.begin() + std::min<ULONG>(usageCount, static_cast<ULONG>(usages.size()));
             const bool tip = std::find(usages.begin(), end, kTip) != end;
             const bool confident = !slot.hasConfidence ||
                                     std::find(usages.begin(), end, kConfidence) != end;
@@ -3667,8 +3705,13 @@ class Host {
             case WM_INPUT_DEVICE_CHANGE: {
                 if (!host->inputRegistered_ || !host->touchpadInputSelected()) return 0;
                 const auto changedDevice = reinterpret_cast<HANDLE>(l);
-                host->devices_.erase(changedDevice);
-                if (w == GIDC_REMOVAL && (host->activeDevice_ == changedDevice || host->devices_.empty())) {
+                const auto found = host->devices_.find(changedDevice);
+                const bool removedValid = found != host->devices_.end() && found->second.valid;
+                if (found != host->devices_.end()) host->devices_.erase(found);
+                const bool anyValid = std::any_of(host->devices_.begin(), host->devices_.end(),
+                                                  [](const auto& entry) { return entry.second.valid; });
+                if (w == GIDC_REMOVAL &&
+                    (host->activeDevice_ == changedDevice || (removedValid && (!host->activeDevice_ || !anyValid)))) {
                     host->resetGestures();
                     host->zoom_.restore();
                     host->bridge_.syncNative();
@@ -3708,7 +3751,6 @@ class Host {
                 host->zoom_.resetToNormal();
                 host->bridge_.syncNative();
                 host->restartGestureTracking();
-                host->bridge_.publish(pinch::Phase::Idle, false, false);
                 if (w == kPauseHotkey) {
                     host->paused_ = !host->paused_;
                     host->bridge_.configure(host->interactiveConfig());
@@ -3717,6 +3759,7 @@ class Host {
                 } else {
                     log(L"Zoom reset.");
                 }
+                host->bridge_.publish(pinch::Phase::Idle, false, host->touchpadGateEnabled());
                 return 0;
             case WM_WTSSESSION_CHANGE:
                 if (w == WTS_SESSION_LOCK) host->activity_.lock();
@@ -3748,6 +3791,7 @@ class Host {
                 if (!host->syncCoreHotkeys()) host->config_.enabled = false;
                 host->bridge_.configure(host->interactiveConfig());
                 host->syncOptionalInputs();
+                host->bridge_.publish(pinch::Phase::Idle, false, host->touchpadGateEnabled());
                 host->nativeLaunch_.resetAttempts();
                 if (!host->zoomInputEnabled()) host->disarmZoomMode();
                 else host->updateZoomMode();
@@ -3802,7 +3846,7 @@ public:
         refreshSession(GetTickCount64(), true);
         bridge_.configure(interactiveConfig());
         syncOptionalInputs();
-        bridge_.publish(pinch::Phase::Pending, false, inputRegistered_ && zoomInputEnabled());
+        bridge_.publish(pinch::Phase::Pending, false, touchpadGateEnabled());
         lastTick_ = GetTickCount64();
         lastDiagnostic_ = lastTick_;
         UINT count = 0;
@@ -4264,7 +4308,7 @@ bool hooksAttempted = false;
 bool verifiedUiWindowData = true;
 bool verifiedFullWindowData = true;
 LONG capabilities = 0;
-bool useAuthoritativeUiLevel = false; // Native image with an independent per-monitor zoom lifecycle.
+std::atomic<bool> useAuthoritativeUiLevel{false}; // Native image with an independent per-monitor zoom lifecycle.
 std::atomic<bool> hiding{true};
 std::atomic<bool> visibilityPending{false};
 std::mutex stylesMutex;
@@ -4380,9 +4424,8 @@ constexpr UINT kRefreshNativeVisibility = WM_APP + 0x64;
 runtime::ZoomBorder zoomBorder;
 std::atomic<runtime::ZoomBorder::Appearance> borderAppearance{runtime::ZoomBorder::Appearance{}};
 bool wantsZoomBorder(bridge::Record& state, std::uint64_t now, bool hidden = false) {
-    if (hidden || !state.zoomModeActive || !state.magnifierReady || !state.controlEnabled || !state.hostWindow) return false;
-    const auto heartbeat = static_cast<std::uint64_t>(InterlockedCompareExchange64(&state.heartbeat, 0, 0));
-    return heartbeat && (heartbeat >= now || now - heartbeat <= 250);
+    return !hidden && state.zoomModeActive && state.magnifierReady && state.controlEnabled && state.hostWindow &&
+        bridge::heartbeatFresh(state, now);
 }
 #ifndef PINCH_ZOOM_NATIVE_TEST
 void refreshBorderSettings() {
@@ -4473,25 +4516,36 @@ void publish(float level) {
         if (const HWND target = messageWindow.load()) PostMessageW(target, kRefreshZoomBorder, FALSE, 0);
     }
 }
+runtime::ZoomBorder::ReadMonitorTransform monitorTransform() {
+    if (readMonitorTransform) return readMonitorTransform;
+#ifndef PINCH_ZOOM_NATIVE_TEST
+    if (const auto resolved = runtime::ZoomBorder::resolveMonitorTransform()) {
+        readMonitorTransform = resolved;
+        return resolved;
+    }
+#endif
+    return nullptr;
+}
 double sampleActiveMonitorZoom() {
-    if (!readMonitorTransform) return 1.0;
+    const auto reader = monitorTransform();
+    if (!reader) return 1.0;
     POINT cursor{};
     if (!GetCursorPos(&cursor)) cursor = {};
     const HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
     if (!monitor) return 1.0;
     double scale = 1.0;
     int x = 0, y = 0;
-    if (!readMonitorTransform(monitor, &scale, &x, &y) || !std::isfinite(scale) || scale < 1.0 || scale > 16.0)
+    if (!reader(monitor, &scale, &x, &y) || !std::isfinite(scale) || scale < 1.0 || scale > 16.0)
         return 1.0;
     return scale;
 }
 void promoteAuthoritativeUiLevel(bridge::Record* state) {
-    useAuthoritativeUiLevel = true;
+    useAuthoritativeUiLevel.store(true, std::memory_order_release);
     releaseManagedTarget();
     if (state) InterlockedOr(&state->nativeCaps, compatibility::NativeUiLevel);
 }
 bool perMonitorZoomActive(bridge::Record* state) {
-    if (useAuthoritativeUiLevel) return true;
+    if (useAuthoritativeUiLevel.load(std::memory_order_acquire)) return true;
     if (isPerMonitorEngaged && nativeSelf.load() && rendererThread.load() == GetCurrentThreadId() &&
         isPerMonitorEngaged(nativeSelf.load())) {
         promoteAuthoritativeUiLevel(state);
@@ -4604,14 +4658,23 @@ void run(void* self) {
 void recoverRenderer(void* self) {
     if (!self || nativeSelf || stopping.load()) return;
     void* keeper = nullptr;
-    if (!getKeeper || !getOption || FAILED(getKeeper(&keeper)) || !keeper || getOption(keeper, 4) != 2) return;
+    if (!getKeeper || !getOption || FAILED(getKeeper(&keeper)) || !keeper ||
+        !validOptionsKeeper(keeper) || getOption(keeper, 4) != 2) return;
     float level = 1; int x = 0, y = 0;
     if (!readTransform || !readTransform(&level, &x, &y) || !std::isfinite(level) || level < 1) return;
     nativeSelf = self;
     rendererThread.store(GetCurrentThreadId());
+    auto* state = mapping.get();
+    if (level <= 1.0001f) {
+        const double monitorLevel = sampleActiveMonitorZoom();
+        if (monitorLevel > 1.001) {
+            promoteAuthoritativeUiLevel(state);
+            level = static_cast<float>(monitorLevel);
+        }
+    }
     publish(level);
     trackingInitialized.store(level > 1);
-    if (auto* state = mapping.get()) {
+    if (state) {
         InterlockedIncrement(&state->zoomRevision);
         InterlockedIncrement(&state->inputRevision);
         uiPrimeBlocked.store(false);
@@ -4736,8 +4799,7 @@ bool holdPointer() {
     auto* state = mapping.get();
     const auto now = GetTickCount64();
     return state && state->controlEnabled && state->enabled && bridge::pinchDown(*state) &&
-        bridge::pinchFrameFresh(*state, now) &&
-        now - static_cast<ULONGLONG>(InterlockedCompareExchange64(&state->heartbeat, 0, 0)) < 250;
+        bridge::pinchFrameFresh(*state, now) && bridge::heartbeatFresh(*state, now);
 }
 void moveMouse(void* self, POINT point) {
     if (holdPointer()) {
@@ -5034,7 +5096,7 @@ void wheel(void* self, int delta) {
     auto* state = mapping.get();
     const bool winProfile = state && state->winWheel && state->mouseHooksReady;
     if (state && state->nativeViewMode != 1 && state->nativeViewMode != 3 && state->controlEnabled &&
-        GetTickCount64() - static_cast<ULONGLONG>(InterlockedCompareExchange64(&state->heartbeat, 0, 0)) < 250 &&
+        bridge::heartbeatFresh(*state) &&
         InterlockedCompareExchange64(&state->hostWindow, 0, 0)) {
         if (winProfile && state->wheelWindowSwitch &&
             !(GetAsyncKeyState(VK_SHIFT) & 0x8000) && !(GetAsyncKeyState(VK_LWIN) & 0x8000) && !(GetAsyncKeyState(VK_RWIN) & 0x8000)) {
@@ -5163,7 +5225,7 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
             const bool expectsMonitorZoom = state && (state->nativeCaps & compatibility::NativeUiLevel) &&
                                             state->nativeLevel > 10000;
             zoomBorder.refresh(state && wantsZoomBorder(*state, GetTickCount64(), appearance.hidden),
-                               readTransform, update, appearance.color, readMonitorTransform, expectsMonitorZoom);
+                               readTransform, update, appearance.color, monitorTransform(), expectsMonitorZoom);
         }
         return 0;
     }
@@ -5207,9 +5269,12 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
         const auto sameRequest = [&] {
             return !state->requestWriting && state->requestedSequence == sequence;
         };
-        const auto stillOwnsInput = [&] {
-            return sameRequest() && state->inputRevision == requestInputRevision &&
+        const auto stillSameActor = [&] {
+            return state->inputRevision == requestInputRevision &&
                    (source != bridge::InputSource::Wheel || !bridge::pinchDown(*state));
+        };
+        const auto stillOwnsInput = [&] {
+            return sameRequest() && stillSameActor();
         };
         const auto acknowledge = [&] { InterlockedCompareExchange(&state->appliedSequence, sequence, previousAck); };
         void* keeper = nullptr;
@@ -5319,7 +5384,7 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                     if (reset) uiPrimeBlocked.store(false);
                     setLevel(expectedUi, uiPercent);
                     if (stopping.load() || nativeUi.load() != expectedUi || messageWindow.load() != expectedWindow ||
-                        (!action && !stillOwnsInput())) return 0;
+                        (!action && !stillSameActor())) return 0;
                     if (getOption(keeper, 14) != uiPercent) {
                         InterlockedExchange(&state->nativeError, ERROR_RETRY);
                         return 0; // The active UI did not accept this level.
@@ -5338,7 +5403,7 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                         return 0;
                     if (prime && !authoritativeUi) {
                         bool detectedPerMonitor = perMonitorZoomActive(state);
-                        if (!detectedPerMonitor && readTransform && readMonitorTransform) {
+                        if (!detectedPerMonitor && readTransform && monitorTransform()) {
                             float globalFactor = 1; int gx = 0, gy = 0;
                             if (readTransform(&globalFactor, &gx, &gy) && globalFactor <= 1.0001f &&
                                 sampleActiveMonitorZoom() > 1.001) {
@@ -5348,7 +5413,7 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                         }
                         if (detectedPerMonitor) {
                             authoritativeUi = true;
-                            if (!action && !stillOwnsInput()) return 0;
+                            if (!action && !stillSameActor()) return 0;
                             if (getOption(keeper, 14) != percent) {
                                 InterlockedExchange(&state->nativeError, ERROR_RETRY);
                                 return 0;
@@ -5598,8 +5663,9 @@ bool initialize() {
     void* targets[12]{};
     void* savePerMonitorTarget = nullptr;
     const bool profiled = binary_profiles::resolve(module, binary_profiles::Kind::Magnifier, targets, std::size(targets));
-    useAuthoritativeUiLevel = profiled && binary_profiles::identify(module) == binary_profiles::magnify9949;
-    if (useAuthoritativeUiLevel) {
+    const bool authoritative = profiled && binary_profiles::identify(module) == binary_profiles::magnify9949;
+    useAuthoritativeUiLevel.store(authoritative, std::memory_order_release);
+    if (authoritative) {
         if (binary_profiles::permitted(module, 0x28ab0, false))
             isPerMonitorEngaged = reinterpret_cast<IsPerMonitorEngaged>(reinterpret_cast<BYTE*>(module) + 0x28ab0);
         if (binary_profiles::permitted(module, 0x32d40, false))
@@ -5618,7 +5684,9 @@ bool initialize() {
     if (!verifiedFullWindowData) targets[11] = nullptr;
     InterlockedExchange(&mapping.get()->resolverModeNative, profiled ? 1 : 2);
     std::uint32_t found = 0;
-    for (unsigned i = 0; i < std::size(targets); ++i) if (targets[i]) found |= compatibility::symbol(i);
+    for (unsigned i = 0; i < std::size(targets); ++i) {
+        if (targets[i] && (i != 10 || verifiedUiWindowData)) found |= compatibility::symbol(i);
+    }
     const auto plan = compatibility::nativePlan(found);
     if (!plan.supported) {
         Wh_Log(L"Native core/bootstrap unavailable; retaining native Windows shortcuts and wheel.");
@@ -5703,6 +5771,11 @@ void afterInit() {
 #endif
     activateNativeOwner();
 }
+void requestStop() {
+    std::lock_guard lifecycle(workerLifecycle);
+    stopping.store(true);
+    if (stopEvent) SetEvent(stopEvent);
+}
 void stop() {
     releaseManagedTarget();
     HANDLE localStop = nullptr, localProbe = nullptr, localThread = nullptr;
@@ -5721,15 +5794,20 @@ void stop() {
     hiding.store(false);
     const HWND target = messageWindow.load();
     bool drained = !target;
-    if (target && uiThread.load() == GetCurrentThreadId()) {
+    if (!target) {
+        EnumWindows(visibility, 0);
+    } else if (uiThread.load() == GetCurrentThreadId()) {
         const bool active = activeUpdates.load() != 0;
         drained = DestroyWindow(target) != FALSE && !active;
     }
     else if (target) {
+        // Wait briefly for any in-flight UI-thread callback to finish so
+        // WM_CLOSE does not arrive reentrantly and force-pin the DLL.
+        for (unsigned wait = 0; wait < 40 && activeUpdates.load() != 0; ++wait) Sleep(10);
         DWORD_PTR result = 0;
         // Destroy synchronously on its own thread. On return, its WndProc has
         // finished unless WM_CLOSE reports a reentrant update still on the stack.
-        const bool received = SendMessageTimeoutW(target, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &result) != 0;
+        const bool received = SendMessageTimeoutW(target, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result) != 0;
         drained = received && result == 0;
         if (!received) PostMessageW(target, WM_CLOSE, 0, 0);
     }
@@ -5756,10 +5834,13 @@ namespace native_gate {
 // TOUCHPAD_GESTURE_CONTEXT is passed as one 8-byte value in the x64 ABI.
 struct Context { std::uint64_t value; };
 using Start = HRESULT(*)(void*, int, int, unsigned, Context);
+using Start4 = HRESULT(*)(void*, int, int, unsigned);
 using Continue = HRESULT(*)(void*, int, int, int, int, unsigned);
 using Finish = HRESULT(*)(void*, int, int, int, int, unsigned);
 using Cancel = HRESULT(*)(void*);
 Start originalStart = nullptr;
+Start4 originalStart4 = nullptr;
+bool startUsesContext = true;
 Continue originalContinue = nullptr;
 Finish originalFinish = nullptr;
 Cancel originalCancel = nullptr;
@@ -5792,23 +5873,29 @@ bool nativeDeclined() {
     const auto* record = mapping.get();
     return record && compatibility::nativeDeclined(static_cast<std::uint32_t>(record->nativeCaps), record->resolverReasonNative);
 }
-bool directSwipe(pinch::Phase phase) {
+int directSwipeDirection(pinch::Phase phase) {
     auto* record = mapping.get();
-    return phase == pinch::Phase::Swipe && record && record->instantSwitch && std::abs(record->swipeDirection) == 1;
+    if (phase != pinch::Phase::Swipe || !record || !record->instantSwitch) return 0;
+    const LONG direction = InterlockedCompareExchange(&record->swipeDirection, 0, 0);
+    return std::abs(direction) == 1 ? static_cast<int>(direction) : 0;
 }
-HRESULT start(void* self, int x, int y, unsigned device, Context context) {
+HRESULT invokeOriginalStart(void* self, int x, int y, unsigned device, Context context) {
+    return startUsesContext ? originalStart(self, x, y, device, context) : originalStart4(self, x, y, device);
+}
+HRESULT startCommon(void* self, int x, int y, unsigned device, Context context) {
     UINT32 contacts = 0;
     readPointerFrame(device, &contacts, nullptr);
     // Raw HID is authoritative for a three-finger pinch when the pointer-frame
     // query is temporarily empty. An explicit four-finger frame always bypasses.
-    const bool classify = contacts < 4 && mapping.get() && mapping.get()->enabled && GetTickCount64() - mapping.get()->heartbeat < 250;
+    const bool classify = contacts < 4 && mapping.get() && mapping.get()->enabled && bridge::heartbeatFresh(*mapping.get());
     const auto phase = classify && !nativeDeclined() ? mapping.phase() : pinch::Phase::Swipe;
+    const int directDirection = classify ? directSwipeDirection(phase) : 0;
     State state;
     state.x = x; state.y = y; state.device = device; state.context = context;
     state.classify = classify;
     state.mayClassify = contacts < 4;
     state.gate.update(phase);
-    state.direct = classify && directSwipe(phase);
+    state.direct = directDirection != 0;
     state.started = !state.direct && state.gate.mode() != pinch::GateMode::Suppress && !(contacts == 0 && phase == pinch::Phase::Pending);
     state.pending = state.classify && state.gate.mode() == pinch::GateMode::Pending;
     {
@@ -5819,10 +5906,10 @@ HRESULT start(void* self, int x, int y, unsigned device, Context context) {
     }
     if (auto* record = mapping.get()) InterlockedExchange(&record->reserved,
         static_cast<LONG>(contacts | (static_cast<unsigned>(state.gate.mode()) << 8)));
-    if (state.direct) { switchWindow(mapping.get()->swipeDirection); return S_OK; }
+    if (state.direct) { switchWindow(directDirection); return S_OK; }
     // Start at the real beginning: delayed/replayed StartSwipe changes the
     // desktop/task-view state from which Windows builds its animation.
-    const HRESULT result = state.started ? originalStart(self, x, y, device, context) : S_OK;
+    const HRESULT result = state.started ? invokeOriginalStart(self, x, y, device, context) : S_OK;
     if (FAILED(result)) {
         std::lock_guard lock(mutex);
         if (auto found = states.find(self); found != states.end()) {
@@ -5831,6 +5918,12 @@ HRESULT start(void* self, int x, int y, unsigned device, Context context) {
         }
     }
     return result;
+}
+HRESULT start(void* self, int x, int y, unsigned device, Context context) {
+    return startCommon(self, x, y, device, context);
+}
+HRESULT start4(void* self, int x, int y, unsigned device) {
+    return startCommon(self, x, y, device, Context{});
 }
 HRESULT continueSwipe(void* self, int x, int y, int dx, int dy, unsigned device) {
     UINT32 contacts = 0;
@@ -5851,10 +5944,12 @@ HRESULT continueSwipe(void* self, int x, int y, int dx, int dy, unsigned device)
             current.gate.update(phase);
             uncertain = current.classify && phase == pinch::Phase::Pending;
             if (current.pending && current.gate.mode() != pinch::GateMode::Pending) { current.pending = false; endPending = true; }
-            if (!current.direct && current.classify && directSwipe(phase)) {
-                current.direct = true;
-                switchNow = true;
-                direction = mapping.get()->swipeDirection;
+            if (!current.direct && current.classify) {
+                if (const int dir = directSwipeDirection(phase)) {
+                    current.direct = true;
+                    switchNow = true;
+                    direction = dir;
+                }
             }
             if ((current.direct || current.gate.mode() == pinch::GateMode::Suppress) && current.started && !current.cancelled) {
                 current.cancelled = true;
@@ -5876,7 +5971,7 @@ HRESULT continueSwipe(void* self, int x, int y, int dx, int dy, unsigned device)
     if (endPending) pendingChange(-1);
     if (switchNow) switchWindow(direction);
     if (beginNow) {
-        const HRESULT result = originalStart(self, state.x, state.y, state.device, state.context);
+        const HRESULT result = invokeOriginalStart(self, state.x, state.y, state.device, state.context);
         if (FAILED(result)) {
             std::lock_guard lock(mutex);
             if (auto found = states.find(self); found != states.end()) {
@@ -5981,13 +6076,17 @@ bool initialize() {
         L"?StartSwipe@MultitaskingViewGestureHandler@@UEAAJHHI@Z",
     };
     void* targets[6]{};
+    startUsesContext = true;
     const bool profiled = binary_profiles::resolve(module, binary_profiles::Kind::Shell, targets, std::size(targets));
     if (!profiled) {
         void* symbols[std::size(names)]{};
         if (!binary_profiles::canUseSymbols() || !binary_profiles::resolveSymbols(module, names, symbols))
             return unsupported();
         std::copy_n(std::begin(symbols), std::size(targets), std::begin(targets));
-        if (!targets[0] && symbols[6]) targets[0] = symbols[6];
+        if (!targets[0] && symbols[6]) {
+            targets[0] = symbols[6];
+            startUsesContext = false;
+        }
     }
     InterlockedExchange(&mapping.get()->resolverModeGate, profiled ? 1 : 2);
     std::uint32_t found = 0;
@@ -6008,8 +6107,11 @@ bool initialize() {
     InterlockedExchange(&mapping.get()->resolverModeDesktop, bridge::desktopRaised ? (desktopProfiled ? 1 : 2) : 0);
     const auto plan = compatibility::gatePlan(found, bridge::desktopRaised != nullptr);
     hooksAttempted = true;
+    const bool startInstalled = startUsesContext
+        ? Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start), reinterpret_cast<void**>(&originalStart))
+        : Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start4), reinterpret_cast<void**>(&originalStart4));
     const bool installed =
-        Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start), reinterpret_cast<void**>(&originalStart)) &&
+        startInstalled &&
         Wh_SetFunctionHook(targets[1], reinterpret_cast<void*>(continueSwipe), reinterpret_cast<void**>(&originalContinue)) &&
         Wh_SetFunctionHook(targets[2], reinterpret_cast<void*>(finish), reinterpret_cast<void**>(&originalFinish)) &&
         Wh_SetFunctionHook(targets[3], reinterpret_cast<void*>(cancel), reinterpret_cast<void**>(&originalCancel)) &&
@@ -6228,6 +6330,7 @@ BOOL Wh_ModSettingsChanged(BOOL* reload) {
     return TRUE;
 }
 void Wh_ModBeforeUninit() {
+    if (magnifier::role) { magnifier::requestStop(); return; }
     if (runZoomController) controller::requestStop();
 }
 void Wh_ModUninit() {

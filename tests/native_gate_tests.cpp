@@ -15,6 +15,7 @@ int lastDirection = 0;
 HRESULT startResult = S_OK, continueResult = S_OK;
 BOOL WINAPI frame(UINT32, UINT32* count, POINTER_INFO*) { *count = contacts; return contacts ? TRUE : FALSE; }
 HRESULT start(void*, int, int, unsigned, native_gate::Context) { calls += 'S'; return startResult; }
+HRESULT start4Only(void*, int, int, unsigned) { calls += '4'; return startResult; }
 HRESULT step(void*, int, int, int, int, unsigned) { calls += 'C'; return continueResult; }
 HRESULT finish(void*, int, int, int, int, unsigned) { calls += 'F'; return S_OK; }
 HRESULT cancel(void*) { calls += 'X'; return S_OK; }
@@ -147,5 +148,16 @@ int wmain() {
     prepare(pinch::Phase::Swipe);
     begin(); continueResult = E_FAIL; move(); move(); end();
     require(calls == "SCX" && native_gate::states.empty(), "failed Continue cancels once and cannot continue or finish afterward");
+    native_gate::originalStart4 = start4Only;
+    native_gate::startUsesContext = false;
+    prepare(pinch::Phase::Swipe);
+    native_gate::start4(object, 10, 20, 1); move(); end();
+    require(calls == "4CF" && native_gate::states.empty(), "four-argument StartSwipe forwards through the four-argument original");
+    prepare(pinch::Phase::Pending, 0, false);
+    native_gate::start4(object, 10, 20, 1);
+    record.phase = static_cast<LONG>(pinch::Phase::Swipe); record.down = 1;
+    move(); end();
+    require(calls == "4CF" && native_gate::states.empty(), "deferred StartSwipe uses the four-argument original when active");
+    native_gate::startUsesContext = true;
     std::cout << checks << " native shell checks passed; fake callbacks; desktop unchanged\n";
 }

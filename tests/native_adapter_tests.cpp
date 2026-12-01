@@ -1188,6 +1188,52 @@ int wmain() {
         require(!magnifier::refreshControlReady() && !state.magnifierReady && state.nativeError == ERROR_NOT_SUPPORTED,
                 "out-of-range OptionsKeeper ABI fails closed without writing options");
 
+        // 6. recoverRenderer validates OptionsKeeper and adopts per-monitor zoom on hot reload.
+        magnifier::nativeSelf.store(nullptr);
+        magnifier::recoverRenderer(reinterpret_cast<void*>(0x2000));
+        require(magnifier::nativeSelf.load() == nullptr,
+                "recoverRenderer refuses out-of-range OptionsKeeper ABI");
+        magnifier::getOption = origGetOption;
+        prepareCold();
+        magnifier::useAuthoritativeUiLevel = false;
+        magnifier::ensureUi(reinterpret_cast<void*>(0x1000));
+        visibleView = {1.0, 0, 0};
+        monitorScale = 1.75;
+        magnifier::recoverRenderer(reinterpret_cast<void*>(0x2000));
+        require(magnifier::useAuthoritativeUiLevel && state.nativeLevel == 17500 &&
+                magnifier::trackingInitialized.load(),
+                "recoverRenderer adopts active per-monitor zoom on hot reload");
+
+        // 7. Authoritative UI still publishes and acknowledges sequence N when same actor queues N+1 mid-call,
+        //    but yields without overwriting if a different actor changes inputRevision mid-call.
+        prepareCold();
+        magnifier::useAuthoritativeUiLevel = true;
+        state.nativeCaps = compatibility::NativeCore | compatibility::NativeUiLevel;
+        static bridge::Record* liveState = nullptr;
+        liveState = &state;
+        magnifier::setLevel = [](void* self, long value) {
+            apply(self, value);
+            liveState->requestedSequence = 921; // Same actor queues next frame while setLevel runs.
+            liveState->requestedLevel = 14000;
+        };
+        deliver(13000, 920);
+        require(state.nativeLevel == 13000 && state.appliedSequence == 920 && state.requestedSequence == 921,
+                "authoritative UI publishes and acks sequence N even when same actor queues N+1 mid-call");
+        magnifier::setLevel = [](void* self, long value) {
+            apply(self, value);
+            InterlockedIncrement(&liveState->inputRevision); // A newer actor takes ownership mid-call.
+        };
+        deliver(15000, 922);
+        require(state.nativeLevel == 13000 && state.appliedSequence == 920,
+                "authoritative UI does not overwrite state when another actor advances inputRevision mid-call");
+        magnifier::setLevel = apply;
+
+        // 8. heartbeatFresh tolerates +1 ms cross-core clock skew without unsigned underflow.
+        bridge::Record hb{};
+        hb.heartbeat = 1001;
+        require(bridge::heartbeatFresh(hb, 1000) && !bridge::heartbeatFresh(hb, 1252),
+                "heartbeatFresh tolerates +1 ms future skew and expires after 250 ms");
+
         magnifier::getOption = origGetOption;
         magnifier::readTransform = origReadTransform;
         magnifier::readMonitorTransform = origReadMonitor;

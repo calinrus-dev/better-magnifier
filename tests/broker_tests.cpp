@@ -521,6 +521,9 @@ int wmain() {
         runtime::InputBrokerTestAccess::replaySideScroll(f.broker, threadPosts.back(), static_cast<DWORD>(-1));
         require(sends.size() == 1 && sends[0].inputs[0].mi.dwFlags == MOUSEEVENTF_WHEEL,
                 "a 1 ms tick skew behind the posted message timestamp does not drop side scrolling");
+        sends.clear();
+        runtime::InputBrokerTestAccess::replaySideScroll(f.broker, threadPosts.back(), static_cast<DWORD>(-5000));
+        require(sends.empty(), "a grossly negative tick skew is rejected instead of replaying stale side scroll");
     }
     {
         BrokerFixture f;

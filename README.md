@@ -34,7 +34,7 @@ Preserves existing settings, accepts component/border flags, and rolls back if W
 | Three-finger pinch | Zoom in/out continuously; returning to 100 % exits zoom mode |
 | Left + right click | Toggle mouse zoom mode at current scale |
 | Main wheel / `Win + wheel` | Zoom while mode is on; at 100 % mode stays armed |
-| Wheel click | Reset to 100 % and keep mode armed |
+| Wheel click | Reset to 100 % and turn mode off |
 | Side wheel | Vertical scroll while mode is on |
 | `Win + +` / `Win + -` | Native step on tap; accelerated hold on classic Magnifier builds |
 | `Ctrl + Alt + Shift + F9` / `F10` | Pause/resume mod · Reset to 100 % |

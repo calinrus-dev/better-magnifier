@@ -100,6 +100,7 @@ struct HostTestAccess {
     static void restart(Host& host) { host.restartGestureTracking(); }
     static void configure(Host& host) { host.bridge_.configure(host.interactiveConfig()); }
     static void lock(Host& host) { host.activity_.lock(); host.applySessionState(); }
+    static void unlock(Host& host) { host.activity_.unlock(); host.applySessionState(); }
 };
 }
 namespace {
@@ -581,6 +582,14 @@ int wmain(int argc, wchar_t** argv) {
         fn[4] = 0x90; fn[5] = 0x90;
         require(!binary_profiles::readsWindowUserData(fn, module),
                 "arbitrary executable function without GWLP_USERDATA is rejected");
+        // Real Windows 11 MagnifierUI::s_WindowProc puts mov edx, -21 at offset +0x62 (byte 98).
+        std::fill_n(fn, 0x80, static_cast<BYTE>(0x90));
+        fn[0x62] = 0xBA; fn[0x63] = 0xEB; fn[0x64] = 0xFF; fn[0x65] = 0xFF; fn[0x66] = 0xFF;
+        require(binary_profiles::readsWindowUserData(fn, module),
+                "symbol WndProc reading GWLP_USERDATA after a large prologue passes verification");
+        fn[0x40] = 0xCC; fn[0x41] = 0xCC; fn[0x42] = 0xCC; fn[0x43] = 0xCC;
+        require(!binary_profiles::readsWindowUserData(fn, module),
+                "prologue scan stops at inter-function INT3 padding");
         BYTE* nearEnd = image.data() + 0x20FC;
         nearEnd[0] = 0xBA; nearEnd[1] = 0xEB; nearEnd[2] = 0xFF; nearEnd[3] = 0xFF;
         require(!binary_profiles::readsWindowUserData(nearEnd, module),
@@ -997,6 +1006,20 @@ int wmain(int argc, wchar_t** argv) {
         runtime::HostTestAccess::tick(fixture.host, 1064); runtime::HostTestAccess::tick(fixture.host, 1080);
         require(record.requestedSequence == lastSequence && !runtime::HostTestAccess::active(fixture.host) && !record.wheelActive,
                 "a free-spin batch ends once it is acknowledged");
+    }
+    {
+        HostFixture fixture(240, {1, 0, 0}); auto& record = fixture.record;
+        runtime::HostTestAccess::nativeBackend(fixture.host, record);
+        runtime::HostTestAccess::resetMouse(fixture.host);
+        require(record.enabled == 1, "resetting from mouse preserves touchpad gate enabled state");
+        runtime::HostTestAccess::lock(fixture.host);
+        require(record.enabled == 0, "locking the session disables the touchpad gate");
+        runtime::HostTestAccess::unlock(fixture.host);
+        require(record.enabled == 1, "unlocking the session restores the touchpad gate without waiting for HID");
+        pinch::Config noTouchpad; noTouchpad.touchpadControls = false;
+        HostFixture disabledFixture(241, {1, 0, 0}, noTouchpad);
+        runtime::HostTestAccess::restart(disabledFixture.host);
+        require(disabledFixture.record.enabled == 0, "touchpad opt-out keeps the touchpad gate disabled across resets");
     }
     if (argc != 2) {
         std::cerr << "Usage: runtime-tests path-to-mod.dll\n";
