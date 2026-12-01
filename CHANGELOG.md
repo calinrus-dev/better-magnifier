@@ -1,138 +1,138 @@
-# Cambios
+# Changelog
 
 ## 1.2.0 — 2026-11-26
 
-- Añade perfiles locales verificados de Magnify y Explorer para Windows 11 25H2, compilación 26200.9974. El pellizco y la rueda usan la ruta de la Lupa que ajusta el nivel del monitor activo.
-- Cuando falta un perfil local, el adaptador busca firmas exactas y aprovecha la caché de símbolos de Windhawk. La protección del puntero es un grupo opcional y el seguimiento nativo queda disponible si cambia la función.
-- El primer pellizco se conserva hasta que puede enviarse a la Lupa si su estado cambia durante el arranque.
-- La Lupa espera a que se termine de escribir cada objetivo antes de recibirlo. Restablecer al 100 % conserva la prioridad.
-- El marco usa la posición y la escala de cada monitor para conservar su grosor al ampliar el escritorio.
-- Windows vuelve a dibujar los menús emergentes. El tema opcional se aplica a diálogos y hojas de propiedades compatibles.
+- Adds verified local Magnify and Explorer profiles for Windows 11 25H2, build 26200.9974. Pinch and wheel use the Magnifier path that sets the active monitor's level.
+- Without a local profile, the adapter searches exact signatures and uses the Windhawk symbol cache. Pointer protection is an optional group; native tracking remains available if that function changes.
+- The first pinch is held until it can be sent to Magnifier if Magnifier's state changes during startup.
+- Magnifier waits until each target is fully written before receiving it. Reset to 100 % keeps priority.
+- The border uses each monitor's position and scale to keep its thickness while zoomed.
+- Windows draws popup menus again. The optional theme applies to supported dialogs and property sheets.
 
 ## 1.1.0 — 2026-11-26
 
-- El primer cambio de zoom confirma el objetivo tras llegar al renderizador. Un arranque diferido tramita la última petición vigente, incluso si los dedos ya se soltaron.
-- El núcleo, el touchpad, el ratón y el tema oscuro se pueden elegir en Windhawk y con el instalador x64. El marco puede ser rojo, azul o amarillo, y tiene un interruptor independiente.
-- El acorde de los botones izquierdo y derecho tiene su propio interruptor. Los eventos de compatibilidad de lápiz y pantalla táctil pasan directamente a Windows.
-- El zoom nativo requiere Windows 11 x64, compilación 26200. Los ajustes existentes se conservan al actualizar.
+- The first zoom change confirms the target once it reaches the renderer. A deferred start processes the latest pending request, even if the fingers were already lifted.
+- Core, touchpad, mouse and dark mode are selectable in Windhawk and in the x64 installer. The border can be red, blue or yellow and has its own toggle.
+- The left + right button chord has its own toggle. Pen and touch compatibility events pass straight to Windows.
+- Native zoom requires Windows 11 x64, build 26200. Existing settings are kept on update.
 
 ## 1.0.0 — 2026-11-26
 
-- Better Magnifier pasa a llamarse **Better Visual**. Las instalaciones locales conservan su identificador y sus ajustes.
-- La rueda conserva el modo activo al volver al 100 %. Un pellizco que vuelve al 100 % lo apaga. Al pasar de rueda a pellizco se descartan los movimientos pendientes y un gesto de ampliación conserva al menos el nivel confirmado por la Lupa.
-- La protección del puntero se libera en cuanto termina el pellizco o se pierde su seguimiento.
-- El marco conserva cinco píxeles físicos. Se actualizan los cuatro lados juntos y la ventana transparente queda fuera de la detección del puntero.
-- La rueda lateral desplaza verticalmente con el modo activo. El evento convertido sale del hook de entrada y se marca para que no vuelva al zoom.
-- Tema oscuro para interfaces clásicas compatibles de Windows 11. Sigue el modo de aplicaciones de Windows y respeta el alto contraste.
-- Se unifica la ejecución de las pruebas y se conserva la salida detallada con `-Verbose`. El instalador toma los destinos de los metadatos y comprueba la descarga de la DLL anterior antes de cambiarla.
+- Better Magnifier is renamed **Better Visual**. Local installs keep their ID and settings.
+- The wheel keeps the mode on when returning to 100 %; a pinch back to 100 % turns it off. Switching from wheel to pinch discards pending movement, and a zoom-in gesture keeps at least the level confirmed by Magnifier.
+- Pointer protection is released as soon as the pinch ends or tracking is lost.
+- The border keeps five physical pixels. All four sides update together and the transparent window is excluded from pointer hit-testing.
+- The side wheel scrolls vertically while the mode is on. The converted event leaves the input hook and is tagged so it does not re-enter zoom.
+- Dark theme for supported classic Windows 11 interfaces. Follows the Windows app mode and respects high contrast.
+- Unified test execution; detailed output kept with `-Verbose`. The installer reads targets from the metadata and checks that the previous DLL unloaded before switching.
 
 ## 0.8.3 — 2026-11-26 (experimental)
 
-- El modo permanece encendido al terminar un pellizco mientras la vista siga ampliada y se apaga al volver al 100 %. El acorde manual conserva el nivel existente.
-- El instalador espera la descarga ordenada del mod anterior. Si Windhawk conserva la DLL cargada, revierte la selección anterior.
-- La Lupa se oculta cuando los dos componentes están listos. El marco usa un recurso estático de WARP y libera sus recursos después de que termine la actualización en curso.
+- The mode stays on after a pinch while the view is zoomed and turns off at 100 %. The manual chord keeps the current level.
+- The installer waits for the previous mod to unload cleanly. If Windhawk keeps the DLL loaded, it reverts to the previous selection.
+- Magnifier is hidden once both components are ready. The border uses a static WARP resource and frees its resources after the in-flight update finishes.
 
 ## 0.8.2 — 2026-11-25 (experimental)
 
-- El acorde izquierdo + derecho enciende o apaga el modo de ratón al nivel de ampliación actual. Con el modo activo, el clic central vuelve al 100 % y la rueda lateral desplaza el contenido verticalmente.
-- La rueda principal conserva todos los deltas y ajusta el objetivo desde el primer fotograma con una transición breve. El pellizco empieza desde la ampliación visible y cancela el movimiento pendiente de la rueda. La protección del puntero caduca si el touchpad pierde el informe de liberación.
-- DirectComposition compensa la transformación de pantalla con geometría fraccionaria para que el marco conserve cinco píxeles físicos incluso con ampliación alta.
-- Se acota el control a un host por sesión, se limpian las ventanas y el registro HID que pertenecen al mod, y las actualizaciones de visibilidad y ajustes se entregan al hilo que posee cada ventana.
+- The left + right chord toggles mouse mode at the current level. With the mode on, middle click returns to 100 % and the side wheel scrolls content vertically.
+- The main wheel keeps every delta and adjusts the target from the first frame with a short transition. Pinch starts from the visible magnification and cancels pending wheel movement. Pointer protection expires if the touchpad loses the release report.
+- DirectComposition compensates the screen transform with fractional geometry so the border keeps five physical pixels even at high zoom.
+- Control limited to one host per session; mod-owned windows and HID registration are cleaned up; visibility and settings updates are delivered to each window's owning thread.
 
 ## 0.8.0 — 2026-11-25 (experimental)
 
-- Clic izquierdo y derecho simultáneos para alternar el modo zoom. La rueda sola amplía o reduce mientras está activo. Se conservan el pellizco de tres dedos, Win+rueda y Win+«+»/«−», incluido el teclado numérico.
-- Marco rojo fino e independiente con exclusión de captura de Windows. La captura de una ventana comparte la aplicación sin el zoom del escritorio.
-- El lector reutiliza los búferes para los informes HID y evita asignaciones en el reconocedor de tres dedos.
+- Simultaneous left + right click toggles zoom mode; the plain wheel zooms while it is on. Three-finger pinch, Win+wheel and Win+plus/minus (including numpad) are kept.
+- Thin, independent red border with Windows capture exclusion. Window capture shares the app without desktop zoom.
+- The reader reuses buffers for HID reports and avoids allocations in the three-finger recognizer.
 
 ## 0.7.5 — 2026-11-09 (experimental)
 
-Publicación que reúne las correcciones posteriores a 0.7.0. Las versiones intermedias no se publicaron como releases.
+Release bundling the fixes after 0.7.0. Intermediate versions were not published as releases.
 
-- Corrección de la desconexión al abrir instancias temporales de Magnify: metadatos nativos aislados hasta autenticar la UI real, lease por proceso y limpieza condicionada al dueño. Los relays no sustituyen el PID del renderer ni vacían el estado compartido al terminar.
-- La máscara de Inicio se aplica también antes de reenviar Win-UP cuando esa pulsación se usó con el ratón. Resiste la repetición de Win y pares izquierdo/derecho. La tecla Win sola y los atajos de teclado siguen pasando sin sintetizar modificadores.
-- Una trayectoria de rueda nueva usa el tiempo real de captura, acotado a 16 ms, y evita el primer envío vacío del 100 %. Conserva deltas finos y las reglas de inversión; no inyecta Win+«+» para activar el motor.
-- Filtrado de ecos asíncronos del setter nativo durante un objetivo gestionado. Evita retrocesos de la imagen y cancelaciones de rueda/teclado mantenido; el primer toque y los comandos nativos explícitos conservan prioridad.
-- Win+clic central confirma el retorno al 100 % sobre el renderer activo, incluso si el setter de la interfaz nativa difiere su actualización. Evita dar por completado un reset que aún se veía ampliado.
-- Seguimiento adaptativo para ruedas de giro libre: ganancia predeterminada del 50 % por muesca y límite rápido independiente de 1000 %/s, transición y recorrido pendiente de 40 ms, precisión normal intacta y cancelación del impulso al invertir. Ajustable y desactivable con `wheelFreeSpinMaxRate=0`.
-- Diagnóstico de máscaras de Inicio y resultados del cambio de ventanas, con protocolo v14 para separar datos de revisiones anteriores.
+- Fix for disconnection when temporary Magnify instances open: native metadata isolated until the real UI is authenticated, per-process lease, owner-gated cleanup. Relays neither replace the renderer PID nor clear shared state on exit.
+- The Start mask is also applied before forwarding Win-UP when that keypress was used with the mouse. Robust to Win auto-repeat and left/right pairs. Win alone and keyboard shortcuts still pass without synthesized modifiers.
+- A new wheel trajectory uses the real capture time, capped at 16 ms, and skips the empty first 100 % send. Keeps fine deltas and reversal rules; does not inject Win+plus to activate the engine.
+- Filters asynchronous echoes from the native setter during a managed target. Prevents image snap-back and cancellation of wheel/held keyboard; the first tap and explicit native commands keep priority.
+- Win+middle click confirms the return to 100 % on the active renderer, even if the native UI setter defers its update. Avoids marking complete a reset that still looked zoomed.
+- Adaptive tracking for free-spin wheels: default gain 50 % per notch and a separate fast limit of 1000 %/s, 40 ms transition and pending travel, normal precision unchanged, momentum cancelled on reversal. Adjustable; disable with `wheelFreeSpinMaxRate=0`.
+- Diagnostics for Start masks and window-switch results, with protocol v14 to separate data from earlier revisions.
 
 ## 0.7.0 — 2026-11-09 (experimental)
 
-- Ganancia predeterminada de rueda al 35 %, conservando deltas fraccionarios y límite de velocidad.
-- Ciclado completo de ventanas por cada muesca, incluidas ráfagas, con confirmación asíncrona del foco; los fallos no avanzan el orden ni reinician bucles de dos ventanas.
-- Perfil Win+rueda para zoom, Win+clic central al 100 % y Ctrl+Alt+rueda para recorrer ventanas. Perfil anterior Ctrl+Alt configurable. Acciones extra de maximizar/restaurar/minimizar opcionales, desactivadas por defecto.
-- Hilo dedicado para hooks breves, resincronización tras bloqueo y ruta sin sondeos de teclas para movimientos normales del ratón; teclado observado siempre pasante. Máscara neutral una vez por pulsación Win consumida; no se sintetizan modificadores. DOWN/UP emparejados aunque se suelte el modificador primero.
-- Teclado mantenido progresivo tras 200 ms, sin multiplicar saltos nativos. Factor continuo, reloj acotado y detención en el nivel/posición visibles; inversión sin arrastrar objetivos adelantados.
-- UI al 100 % lista para el primer zoom sin exigir un renderer preexistente. Primado fino común a pellizco, rueda y solicitudes de teclado; modos lente/acoplado conservan controles nativos.
-- El escritorio ya no se confunde con Task View. La multitarea suspende/restaura el zoom global; una entrada nueva explícita prevalece conservando la trayectoria y descartando revisiones antiguas.
-- Primer pellizco en frío limitado a un 3 % y a que el mismo gesto siga activo; intención de rueda de arranque limitada a una muesca y 1,5 s; cancelación por reset, nuevo gesto, sesión y comandos nativos. Giro libre sin colas diferidas.
-- Supresión reversible y opcional de «leer desde aquí» y su cursor especial, ligada a la identidad exacta del Magnify verificado. Los clics ordinarios y Narrador no se interceptan.
-- Tests renovados y revisión independiente de tres agentes. Las comprobaciones de hardware y las limitaciones se detallan en `docs/VALIDATION.md`.
+- Default wheel gain 35 %, keeping fractional deltas and the rate limit.
+- Full window cycling per notch, including bursts, with asynchronous focus confirmation; failures neither advance the order nor restart two-window loops.
+- Win+wheel profile for zoom, Win+middle click to 100 % and Ctrl+Alt+wheel to cycle windows. Previous Ctrl+Alt profile configurable. Optional extra maximize/restore/minimize actions, off by default.
+- Dedicated thread for short hooks, resync after lock, and a key-polling-free path for normal mouse movement; observed keyboard always passes through. One neutral mask per consumed Win press; no synthesized modifiers. DOWN/UP paired even if the modifier is released first.
+- Progressive held keyboard after 200 ms, without multiplying native jumps. Continuous factor, bounded clock, stops at the visible level/position; reversal without dragging ahead-of-time targets.
+- UI at 100 % ready for the first zoom without requiring an existing renderer. Shared fine priming for pinch, wheel and keyboard requests; lens/docked modes keep native controls.
+- The desktop is no longer mistaken for Task View. Multitasking suspends/restores global zoom; new explicit input wins, keeping the trajectory and discarding stale revisions.
+- Cold first pinch limited to 3 % and to the same gesture still being active; startup wheel intent limited to one notch and 1.5 s; cancelled by reset, new gesture, session and native commands. Free spin without deferred queues.
+- Optional, reversible suppression of "read from here" and its special cursor, tied to the exact identity of the verified Magnify. Ordinary clicks and Narrator are not intercepted.
+- Renewed tests and an independent three-agent review. Hardware checks and limitations are in `docs/VALIDATION.md`.
 
 ## 0.6.1 — 2026-11-08 (experimental)
 
-- Mantener Win+«+»/«−» aplica ×2 a las repeticiones, configurable de 1 a 4, incluidos OEM y teclado numérico. El primer toque, los botones de la Lupa y la repetición global del teclado conservan su comportamiento.
-- Al soltar fija el factor decimal y la posición que Windows estaba renderizando, descartando repeticiones antiguas. Una entrada nueva de rueda/pellizco o reset cancela el seguimiento sin sobrescribir su resultado.
-- El cambio exige capacidades verificadas y ofrece comportamiento nativo si faltan. La pausa del mod desactiva también la aceleración.
-- 277 comprobaciones automáticas, incluidas 42 específicas nuevas. Instalada localmente; validación física de la nueva función pendiente.
+- Holding Win+plus/minus applies ×2 to repeats, configurable 1–4, including OEM and numpad keys. The first tap, Magnifier buttons and global keyboard repeat are unchanged.
+- Release locks the decimal factor and position Windows was rendering, discarding stale repeats. New wheel/pinch input or reset cancels tracking without overwriting its result.
+- The change requires verified capabilities and falls back to native behavior otherwise. Pausing the mod also disables acceleration.
+- 277 automated checks, including 42 new specific ones. Installed locally; physical validation of the new feature pending.
 
 ## 0.6.0 — 2026-11-08 (experimental)
 
-- Sensibilidad predeterminada de rueda al 20 %, primer paso decimal fino y control configurable de velocidad para ruedas libres. Acumulador acotado por revisión; caducidad de 200 ms sin cola de mensajes por delta.
-- Cancelación terminal de gestos: ningún Continue/Finish después de Cancel o de un Start fallido. Limpieza ante Continue fallido. Activación lateral mediante SetForegroundWindow sin Alt/Ctrl+Tab implícito.
-- Los comandos nativos de teclado prevalecen sobre la suspensión de multitarea, incluida una suspensión todavía pendiente.
-- Perfiles offline ligados a la identidad exacta de los binarios, validación de secciones y capacidades independientes. La Lupa nativa permanece operativa si una interfaz es incompatible.
-- Supresión opcional del indicador de arranque mediante una interfaz pública del Shell; un fallo de esa opción no impide abrir la Lupa.
-- 235 comprobaciones automáticas. El usuario confirmó recuperación de teclas/clics, primer paso y rueda libre controlada con pellizco y teclado.
+- Default wheel sensitivity 20 %, fine first decimal step and configurable rate control for free-spin wheels. Per-revision bounded accumulator; 200 ms expiry without a per-delta message queue.
+- Terminal gesture cancellation: no Continue/Finish after Cancel or a failed Start. Cleanup on failed Continue. Side activation via SetForegroundWindow without implicit Alt/Ctrl+Tab.
+- Native keyboard commands override multitasking suspension, including a still-pending one.
+- Offline profiles tied to exact binary identity, section validation and independent capabilities. Native Magnifier stays operational if an interface is incompatible.
+- Optional startup-indicator suppression through a public Shell interface; a failure there does not block opening Magnifier.
+- 235 automated checks. The user confirmed key/click recovery, the first step and controlled free-spin wheel alongside pinch and keyboard.
 
 ## 0.5.0 — 2026-11-08 (experimental)
 
-- Nuevo nombre: Better Magnifier. Conserva el identificador del mod para actualizar instalaciones previas.
-- Ctrl+Alt+rueda con recorrido proporcional, deltas de alta resolución y transición decimal finita. Sensibilidad y duración configurables.
-- Teclado, pellizco, multitarea, pausa y cambios de sesión invalidan la trayectoria y los eventos antiguos de rueda. Protección del puntero durante los intervalos entre fotogramas.
-- La Lupa nativa procesa cada evento una sola vez; el hook global solo despierta una Lupa cerrada y no reproduce recorrido antiguo.
-- Carga temprana del módulo del shell, reintentos acotados y separación entre bloqueo y suspensión. Win+Esc mantiene la Lupa cerrada hasta una nueva entrada física.
-- 172 comprobaciones automáticas locales. El usuario confirmó rueda fluida, alternancia de entradas y cierre/reapertura. La comprobación tras reiniciar Windows queda pendiente.
+- New name: Better Magnifier. Keeps the mod ID so existing installs update.
+- Ctrl+Alt+wheel with proportional travel, high-resolution deltas and a finite decimal transition. Configurable sensitivity and duration.
+- Keyboard, pinch, multitasking, pause and session changes invalidate the trajectory and stale wheel events. Pointer protection between frames.
+- Native Magnifier processes each event once; the global hook only wakes a closed Magnifier and does not replay stale travel.
+- Early shell module load, bounded retries and separation of lock and sleep. Win+Esc keeps Magnifier closed until new physical input.
+- 172 local automated checks. The user confirmed smooth wheel, input alternation and close/reopen. Check after a Windows restart pending.
 
 ## 0.4.0 — 2026-11-08 (experimental)
 
-- Cambio directo de ventana con los deslizamientos laterales, configurable, una ventana por gesto y sin perfiles de zoom por ventana.
-- Zoom global al cambiar de ventana. Task View y Mostrar escritorio se muestran temporalmente al 100 %, restaurando nivel y posición cuando se cierra la última de esas vistas.
-- Corrección del inicio tardío/repetido del gesto nativo, cancelación única de un pellizco confirmado tarde e inicios con información provisional de contactos.
-- La reconstrucción temporal del renderizador ya no se trata como cierre de la Lupa. Los cambios nativos del factor también rebasan el pellizco aunque no atraviesen los controles de interfaz.
-- La protección del puntero cubre ClipCursor, que puede recolocarlo sin emitir un movimiento sintético. Se verifica el caso del pellizco lento y se conserva el comportamiento del teclado.
-- 135 comprobaciones automáticas, incluyendo callbacks reales con backend simulado. Instalada localmente con ambos componentes READY. El usuario confirmó pellizco lento, teclado, deslizamientos y restauración del zoom en este equipo.
+- Direct window switching with horizontal swipes, configurable, one window per gesture, no per-window zoom profiles.
+- Global zoom across window switches. Task View and Show desktop appear temporarily at 100 %, restoring level and position when the last of those views closes.
+- Fixes late/repeated native gesture start, single cancellation of a late-confirmed pinch, and starts with provisional contact data.
+- Temporary renderer rebuilds are no longer treated as Magnifier closing. Native factor changes also rebase the pinch even when they bypass the UI controls.
+- Pointer protection covers ClipCursor, which can move the pointer without a synthetic move. Slow pinch verified; keyboard behavior kept.
+- 135 automated checks, including real callbacks with a simulated backend. Installed locally with both components READY. The user confirmed slow pinch, keyboard, swipes and zoom restore on this machine.
 
 ## 0.3.2 — 2026-11-08 (experimental)
 
-- Protección configurable del puntero, activada por defecto: evita los movimientos sintéticos de la Lupa durante el pellizco y mientras se mantienen tres dedos apoyados.
-- Conserva el movimiento real del ratón, el comportamiento del teclado nativo y los deslizamientos normales.
-- El diagnóstico informa del número de reajustes omitidos y de su origen, sin guardar coordenadas de los dedos.
-- 27 pruebas del adaptador nativo, además de las 48 del núcleo y 21 de runtime/ABI: 96 en total.
-- El usuario confirmó la fluidez de la ruta decimal y, después, que el puntero se mantenía estable y las ventanas dejaban de saltar al sostener el pellizco.
+- Configurable pointer protection, on by default: blocks Magnifier's synthetic moves during a pinch and while three fingers stay down.
+- Keeps real mouse movement, native keyboard behavior and normal swipes.
+- Diagnostics report the number and origin of skipped adjustments without storing finger coordinates.
+- 27 native adapter tests, plus 48 core and 21 runtime/ABI: 96 total.
+- The user confirmed the decimal path was smooth and, later, that the pointer stayed put and windows stopped jumping during a held pinch.
 
 ## 0.3.1 — 2026-11-08 (experimental)
 
-Pendiente: fluidez en hardware y movimientos inesperados del puntero. Esta iteración no se considera estable.
+Pending: hardware smoothness and unexpected pointer movement. This iteration is not considered stable.
 
-- Factores decimales continuos durante el pellizco; primado único por interfaz y control de hilo/versión de la base para evitar solicitudes antiguas.
-- Integración con el motor nativo de la Lupa, conservando los atajos y las animaciones de Windows, también con el teclado numérico.
-- Sincronización del nivel entre teclado y pellizco. Los cambios nativos invalidan solicitudes antiguas y se adoptan antes del siguiente movimiento de dedos.
-- Aceleración configurable por velocidad; temporización HID y respuesta inmediata al invertir el gesto en un límite.
-- Eliminado el tope predeterminado de 400 %. El modo nativo usa el rango de Windows, hasta 1600 %.
-- Seguimiento del ratón a través del controlador nativo de Windows, respetando sus ajustes de accesibilidad.
-- Ocultación integrada de la ventana y controles táctiles de la Lupa, activada por defecto y reversible.
-- Win+Esc deja la Lupa cerrada. Un nuevo pellizco puede iniciarla; se descarta el recorrido recibido mientras arranca para evitar saltos.
-- Auxiliar nativo activado por avisos de entrada, con espera en reposo. Comprobación de compilación de Windows en ambos procesos.
-- Instalador con conservación de ajustes, comprobación de correspondencia entre fuente y DLL y recuperación de la configuración previa ante errores.
-- Eliminadas las actualizaciones duplicadas, los falsos cambios de teclado y el reinicio de trabajo nativo por porcentajes repetidos. Cierre seguro de la ventana interna de mensajes, incluido el caso reentrante.
-- 48 pruebas del núcleo, 21 de runtime/ABI, 20 del adaptador nativo y una prueba optativa de integración con cinco comprobaciones.
+- Continuous decimal factors during pinch; single priming per interface and thread/base-version control to avoid stale requests.
+- Integration with the native Magnifier engine, keeping Windows shortcuts and animations, including numpad.
+- Level sync between keyboard and pinch. Native changes invalidate stale requests and are adopted before the next finger movement.
+- Configurable speed-based acceleration; HID timing and immediate response when reversing at a limit.
+- Default 400 % cap removed. Native mode uses the Windows range, up to 1600 %.
+- Mouse tracking through the native Windows controller, respecting its accessibility settings.
+- Built-in hiding of the Magnifier window and touch controls, on by default and reversible.
+- Win+Esc leaves Magnifier closed. A new pinch can start it; travel received during startup is discarded to avoid jumps.
+- Native helper woken by input notifications, idle wait. Windows build check in both processes.
+- Installer keeps settings, checks source/DLL match and restores the previous configuration on error.
+- Removed duplicate updates, false keyboard changes and native work restarts on repeated percentages. Safe teardown of the internal message window, including the reentrant case.
+- 48 core tests, 21 runtime/ABI, 20 native adapter and an optional integration test with five checks.
 
 ## 0.2.0
 
-- Filtro nativo de gestos en Explorer para distinguir pellizcos y deslizamientos de multitarea.
+- Native gesture filter in Explorer to tell pinches from multitasking swipes.
 
 ## 0.1.0
 
-- Prototipo de reconocimiento HID y ampliación mediante la API independiente. La prueba física mostró conflictos y retraso.
+- Prototype with HID recognition and zoom through the standalone API. Physical testing showed conflicts and lag.

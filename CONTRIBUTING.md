@@ -1,34 +1,34 @@
-# Contribuir a Better Visual
+# Contributing to Better Visual
 
-[Inicio](README.md) · [Referencia](docs/REFERENCE.md) · [Validación](docs/VALIDATION.md)
+[Home](README.md) · [Reference](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
 
-Las correcciones y mejoras se pueden proponer mediante un issue o un pull request. El proyecto usa [GPL-3.0-or-later](LICENSE).
+Propose fixes and improvements through an issue or pull request. License: [GPL-3.0-or-later](LICENSE).
 
-## Reproducir un fallo
+## Reporting a bug
 
-- Indica la compilación exacta de Windows, la versión de Windhawk, el dispositivo y los pasos para reproducirlo.
-- Distingue si ocurre al iniciar la Lupa, con ella abierta, al usar el teclado o al cambiar de modo. Añade la salida de `--status` si ayuda a identificar el modo, el nivel y las capacidades activas. Evita adjuntar datos personales o volcados completos del sistema.
-- Para fallos con la rueda, indica el modelo del ratón, si usas muescas o giro libre, el perfil de atajos y el paso de zoom. Prueba una muesca, un movimiento pequeño, un giro rápido con frenado y una inversión. Anota qué rueda y qué sentido provocan el fallo.
+- Include the exact Windows build, Windhawk version, device and reproduction steps.
+- State whether it happens when Magnifier starts, while it is open, with the keyboard or when switching modes. Attach `--status` output if it helps identify mode, level and active capabilities. Do not attach personal data or full system dumps.
+- For wheel bugs, include the mouse model, notched or free-spin mode, shortcut profile and zoom step. Try one notch, a small movement, a fast spin with braking and a reversal. Note which wheel and direction trigger the bug.
 
-## Compilar y comprobar
+## Build and check
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
 ```
 
-Para Windhawk portátil, añade `-WindhawkPath 'D:\Herramientas\Windhawk'`. El script genera en `build/` la DLL, el host de diagnóstico y los binarios de prueba. Las comprobaciones automáticas usan entradas simuladas en el reconocedor, el broker de ratón y teclado, el runtime y el adaptador nativo. La compilación se puede ejecutar con el escritorio en uso.
+For portable Windhawk, add `-WindhawkPath 'D:\Tools\Windhawk'`. The script builds the DLL, diagnostic host and test binaries into `build/`. Automated checks feed simulated input to the recognizer, mouse/keyboard broker, runtime and native adapter. The build can run while the desktop is in use.
 
-La integración visible es optativa y requiere el mod instalado. Comprueba el renderizado nativo, las inversiones rápidas, el incremento por IPC y el relevo con el pellizco. Cambia brevemente el zoom y restaura el nivel inicial. Ejecútala cuando puedas dejar quietos el touchpad, el ratón y el teclado.
+The visible integration test is optional and requires the installed mod. It checks native rendering, fast reversals, IPC increments and handoff to pinch. It briefly changes zoom and restores the initial level. Run it when the touchpad, mouse and keyboard can stay untouched.
 
 ```powershell
 .\build\native-integration.exe --live
 ```
 
-Documenta las pruebas automáticas y las comprobaciones con hardware físico. Para ampliar la compatibilidad, registra la versión de Windows y Windhawk, la arquitectura y la configuración de monitores con que se comprobó el cambio.
+Document automated tests and physical hardware checks. To extend compatibility, record the Windows and Windhawk versions, architecture and monitor setup used to verify the change.
 
-## Cambios de código
+## Code changes
 
-- Conserva un solo archivo autocontenido para distribuir en Windhawk, `mods/kde-pinch-zoom.wh.cpp`. Mantén la configuración de gestos de Windows y aplica sus acciones nativas cuando corresponda.
-- Al modificar la rueda, conserva la equivalencia entre una muesca y sus deltas fraccionarios, la cancelación al invertir y los límites de recorrido pendiente. Comprueba el relevo con teclado y pellizco.
-- Los procesos auxiliares de Magnify dejan que la instancia propietaria controle su estado. Los callbacks retrasados respetan el objetivo de zoom vigente.
-- Para ampliar el soporte de hooks privados, comprueba su ABI y acota las versiones compatibles.
+- Keep a single self-contained file for Windhawk distribution, `mods/kde-pinch-zoom.wh.cpp`. Preserve Windows gesture settings and apply native actions where appropriate.
+- When changing the wheel, keep one notch equivalent to its fractional deltas, cancellation on reversal and pending-travel limits. Check handoff with keyboard and pinch.
+- Magnify helper processes let the owning instance control state. Delayed callbacks respect the current zoom target.
+- To extend private hook support, verify its ABI and bound the supported versions.

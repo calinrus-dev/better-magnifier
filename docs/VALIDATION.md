@@ -1,250 +1,248 @@
-# Validación
-
-Fecha de revisión: 26 de noviembre de 2026.
-
-## Estado de 1.2.0
-
-- Pasaron 1.091 comprobaciones automatizadas. El resolver de producción identificó las tres imágenes del equipo mapeadas sin ejecución, sin descargar símbolos.
-- Windows 11 25H2 26200.9974. La 1.1.0 arrancaba mediante símbolos y perdía la recuperación por procedimientos de ventana de Magnify y el perfil de lectura al señalar. [KB5132061 de Microsoft](https://support.microsoft.com/en-au/servicing/os/windows-11/2026/11/kb5132061-windows-11-24h2-25h2-26h2-security-update).
-- Se verificaron los perfiles actuales de Magnify, twinui.pcshell y Explorer con los PDB de Microsoft correspondientes. Las funciones se comprobaron en código ejecutable y el indicador de escritorio en datos escribibles. Se preservaron los perfiles anteriores.
-- La primera compilación actualizaba el nivel global, mientras Windows usaba el nivel del monitor. El perfil actual entrega el pellizco y la rueda al controlador nativo que aplica el nivel del monitor activo. El usuario confirmó ampliación visible con ambas entradas en 26200.9974.
-- Una prueba reproduce la pérdida del primer pellizco si cambia la revisión de la Lupa entre la lectura del estado y el envío. La corrección conserva la petición y la envía una sola vez tras sincronizar el estado.
-- Otra prueba reproduce la pérdida de una petición si Magnify recibe su número de secuencia antes de que termine la escritura. La entrega espera a que los datos estén completos. El restablecimiento explícito conserva prioridad.
-- La lectura por monitor midió 494 % con la lectura clásica al 100 %. El marco compensa la escala y el desplazamiento del monitor que lo contiene. Las pruebas de geometría proyectan los cuatro lados a cinco píxeles físicos con escalas distintas, desplazamiento de la vista y orígenes negativos.
-- Con la compilación final instalada, el usuario confirmó que el marco mantiene el grosor en los cuatro lados al aumentar el zoom y volver hacia el 100 %.
-- El relevo desde la rueda se prueba con un objetivo al 235 % y una lectura clásica al 100 %. El primer fotograma del pellizco conserva el objetivo y el siguiente reduce la ampliación gradualmente.
-- Las pruebas comprueban la degradación por grupos al faltar funciones opcionales, incluida la protección del puntero, y la compatibilidad con imágenes verificadas. Están separadas de la prueba de gestos con hardware físico.
-
-## Estado de 1.1.0
-
-- Pasaron 1.028 comprobaciones automatizadas con el compilador x64 de Windhawk.
-- El adaptador simula un primer zoom cuyo cambio de renderizador se difiere. Cubre tanto un renderizador existente como su creación posterior, una suelta rápida de los dedos y el descarte de solicitudes obsoletas.
-- Las pruebas verifican que el touchpad y la rueda se pueden desactivar por separado, que desactivar el acorde deja pasar clics y que se reenvían directamente los eventos identificados como lápiz o pantalla táctil.
-- Una prueba con la ventana oculta verificó que cambiar el marco a azul y amarillo conserva su geometría y la exclusión de captura. También comprobó que se puede ocultar y volver a mostrar.
-- Prueba física en el equipo de desarrollo. Tras actualizar a la 1.1.0, el usuario hizo un pellizco corto, levantó rápido los dedos y movió el puntero hacia un borde. Confirmó que la vista ampliada volvió a seguir el puntero. Los demás escenarios del adaptador usan un renderizador simulado.
-
-## Estado de 1.0.0
-
-- Pasaron 1.007 comprobaciones automatizadas con Windhawk x64. Las pruebas de entrada cubren la llegada al 100 % por rueda y por pellizco, la inversión de la rueda desde el 100 % y el relevo entre los dos dispositivos, incluido un primer pellizco de ampliación con una muestra de composición atrasada. Las suites sintéticas no manipulan el escritorio.
-- Las pruebas comprueban que la protección del puntero se libera inmediatamente, incluso si el adaptador rechaza un objetivo y el gesto debe abandonarse.
-- El broker verifica el scroll lateral en ambos sentidos, el paso de su propio evento sin recapturarlo y la caducidad al desarmar o cambiar de modo. Usa endpoints simulados.
-- Una prueba del marco con la ventana oculta verificó WARP, la afinidad de exclusión, que la ventana está deshabilitada para entrada y un desplazamiento simulado al 1600 % y la descarga. Las pruebas de geometría comprueban cinco píxeles en los cuatro lados. Las pruebas ópticas documentadas para la 0.8.2 corresponden a su implementación anterior.
-- Una prueba aislada cargó la DLL compilada y comprobó los colores de los diálogos y de edición en un DC de Windows, y el nombre del recurso oscuro de botones. Esta prueba no abre las interfaces de Explorer.
-- El tema oscuro sigue `AppsUseLightTheme` y se omite en alto contraste. Para los controles se usan recursos oscuros disponibles en el sistema. Las funciones privadas se activan únicamente al verificar la identidad y las direcciones de la biblioteca. Cuando Windows actualiza esos binarios, la cobertura que depende de ellos puede requerir una revisión del perfil.
-- Se revisaron el menú contextual estándar, los controles de las hojas de propiedades y varios applets incluidos en Windows 11. Se retiró el prototipo que consultaba el Shell desde el pintado de DirectUI después de observar una ventana de Explorer sin respuesta. El contenido principal y las categorías del Panel de control conservan el estilo de Windows. Herramientas de Windows, la barra de menús persistente, las aplicaciones de terceros, las vistas modernas y controles dibujados íntegramente por una aplicación dependen de su propio tema.
-- Windows ofrece su propio tema para operaciones de copiar, mover y eliminar en versiones recientes. Su compatibilidad depende de la versión del sistema. [Notas de Windows 11](https://support.microsoft.com/en-gb/servicing/os/windows-11/2025/12/december-1-2025-kb5070311-os-builds-26200-7309-and-26100-7309-preview).
-- La API de Windows permite tematizar el marco y aplicar recursos a controles. El cliente de una ventana clásica requiere tratamiento específico. [Documentación de Microsoft](https://learn.microsoft.com/windows/apps/desktop/modernize/apply-windows-themes).
-
-## Estado de 0.8.3
-
-- 921 comprobaciones correctas con Windhawk x64. Se cubren el modo por encima del 100 % tras soltar los dedos, el retorno a tamaño normal, los atajos numéricos y el relevo entre rueda, pellizco y teclado.
-- Se comprobó el arranque de la 0.8.2 después de un reinicio, con el host y la Lupa listos al 100 %. Windows registró un apagado inesperado sin código de parada asociado.
-- Se probó con procesos simulados que el instalador espera a que salga la DLL anterior y abandona el intento cuando sigue cargada. El script carece de llamadas a reinicio o terminación de procesos.
-- Un host de prueba oculto creó las cuatro franjas con WARP y afinidad de exclusión. Probó el cierre reentrante, la recuperación al volver a activar el modo y la reutilización del recurso durante cambios de escala.
+# Validation
+
+Review date: 26 November 2026.
+
+## 1.2.0 status
+
+- 1,091 automated checks passed. The production resolver identified the machine's three images, mapped without execution and without downloading symbols.
+- Windows 11 25H2 26200.9974. Version 1.1.0 started via symbols and lost the recovery through Magnify window procedures and the point-to-read profile. [Microsoft KB5132061](https://support.microsoft.com/en-au/servicing/os/windows-11/2026/11/kb5132061-windows-11-24h2-25h2-26h2-security-update).
+- Current Magnify, twinui.pcshell and Explorer profiles verified against the matching Microsoft PDBs. Functions checked in executable code and the desktop flag in writable data. Earlier profiles preserved.
+- The first build updated the global level while Windows used the monitor level. The current profile delivers pinch and wheel to the native controller that applies the active monitor's level. The user confirmed visible zoom with both inputs on 26200.9974.
+- A test reproduces losing the first pinch if the Magnifier revision changes between reading state and sending. The fix keeps the request and sends it once after syncing state.
+- Another test reproduces losing a request if Magnify receives its sequence number before the write finishes. Delivery waits for complete data. Explicit reset keeps priority.
+- The per-monitor reading measured 494 % with the classic reading at 100 %. The border compensates scale and offset of its monitor. Geometry tests project all four sides to five physical pixels with different scales, view offsets and negative origins.
+- With the final build installed, the user confirmed the border keeps its thickness on all four sides when zooming in and back toward 100 %.
+- Wheel-to-pinch handoff tested with a 235 % target and a 100 % classic reading. The first pinch frame keeps the target; the next reduces zoom gradually.
+- Tests cover per-group degradation when optional functions are missing, including pointer protection, and compatibility with verified images. They are separate from physical-hardware gesture tests.
+
+## 1.1.0 status
+
+- 1,028 automated checks passed with the Windhawk x64 compiler.
+- The adapter simulates a first zoom whose renderer change is deferred: existing renderer, later renderer creation, fast finger lift and stale-request discard.
+- Tests verify touchpad and wheel can be disabled separately, disabling the chord passes clicks through, and events identified as pen or touch are forwarded directly.
+- A hidden-window test verified that switching the border to blue and yellow keeps its geometry and capture exclusion, and that it can be hidden and shown again.
+- Physical test on the development machine: after updating to 1.1.0, the user made a short pinch, lifted quickly and moved the pointer to an edge. The zoomed view followed the pointer again. Other adapter scenarios use a simulated renderer.
+
+## 1.0.0 status
+
+- 1,007 automated checks passed with Windhawk x64. Input tests cover reaching 100 % by wheel and by pinch, wheel reversal from 100 % and handoff between the two devices, including a first zoom-in pinch with a stale composition sample. Synthetic suites do not touch the desktop.
+- Tests verify pointer protection is released immediately, even if the adapter rejects a target and the gesture must be abandoned.
+- The broker verifies side scrolling in both directions, its own event passing without recapture, and expiry on disarm or mode change. Uses simulated endpoints.
+- A hidden-window border test verified WARP, exclusion affinity, input-disabled window, a simulated move at 1600 % and unload. Geometry tests check five pixels on all four sides. Optical tests documented for 0.8.2 apply to its earlier implementation.
+- An isolated test loaded the compiled DLL and checked dialog and edit colors in a Windows DC, and the dark button resource name. It does not open Explorer UI.
+- Dark theme follows `AppsUseLightTheme` and is skipped in high contrast. Controls use dark resources available in the system. Private functions are enabled only after verifying library identity and addresses. When Windows updates those binaries, dependent coverage may need a profile review.
+- Reviewed: standard context menu, property sheet controls and several built-in Windows 11 applets. The prototype that queried the Shell from DirectUI painting was removed after an unresponsive Explorer window was observed. Control Panel main content and categories keep the Windows style. Windows Tools, the persistent menu bar, third-party apps, modern views and fully owner-drawn controls depend on their own theme.
+- Windows provides its own theme for copy, move and delete operations in recent versions; support depends on the system version. [Windows 11 notes](https://support.microsoft.com/en-gb/servicing/os/windows-11/2025/12/december-1-2025-kb5070311-os-builds-26200-7309-and-26100-7309-preview).
+- The Windows API can theme the frame and apply resources to controls. The client area of a classic window needs specific handling. [Microsoft documentation](https://learn.microsoft.com/windows/apps/desktop/modernize/apply-windows-themes).
+
+## 0.8.3 status
+
+- 921 checks passed with Windhawk x64. Covered: mode above 100 % after lifting fingers, return to normal size, numpad shortcuts and wheel/pinch/keyboard handoff.
+- 0.8.2 startup checked after a restart, with host and Magnifier ready at 100 %. Windows logged an unexpected shutdown with no associated stop code.
+- Tested with simulated processes: the installer waits for the previous DLL to exit and aborts if it stays loaded. The script has no restart or process-termination calls.
+- A hidden test host created the four strips with WARP and exclusion affinity. Tested reentrant close, recovery on re-enabling the mode and resource reuse during scale changes.
+
+## 0.8.2 status
+
+- 904 checks passed; x64 build with warnings as errors. Tested: mode toggle without changing the factor, fractional deltas, 32 ms interpolation, reversal, middle click and side-wheel conversion. Wheel/pinch handoff verified, including pending requests and a missing release report, with simulated endpoints.
+- The Keychron M6 profile on CachyOS was inspected read-only. In KWin 6.8.3 the main wheel uses a factor of 1.2 and the side wheel scrolls vertically in that mode.
+- A DirectComposition test measured five physical pixels of saturated red in GDI and Desktop Duplication at 100 %, 800 % and 1600 %. The optical check used a temporary strip and restored the initial view. The production renderer verified capture exclusion on its four strips in a separate test.
+- The Windhawk service was set to automatic start and running. Startup and unload checks cover controller ownership, adapter resources and messaging. Full Windows restart pending.
+
+## 0.8.0 status
+
+- 747 checks passed; x64 build with `-Wall -Wextra -Werror`. Broker, adapter and recognition tests use simulated input.
+- On Windows 11 25H2 (26200.9711), a test window kept its four color regions, position and size in Windows Graphics Capture per window and per monitor, going from 100 % to 150 % with native Magnifier. GDI and Desktop Duplication (DXGI) captured the magnification on this machine. In OBS, the Windows Graphics Capture method shares the image without local magnification.
+- The border requests capture exclusion from the compositor before showing. Zoom mode availability and capture validation require full-screen Magnifier.
+- Local 0.8.0 install verified by source and DLL SHA-256. Host and Magnifier reported READY with mouse hooks loaded. During use, the wheel was active and zoom reached 154.99 %. Guided physical test of pinch and button chord pending.
+- With the mode on, the compositor confirmed four visible 2-pixel strips with exclusion affinity 0x11. The border was absent from WGC (window and monitor) and DXGI (monitor) test frames.
 
-## Estado de 0.8.2
+## 0.7.5 status
 
-- 904 comprobaciones correctas y compilación x64 con advertencias tratadas como errores. Se probaron el cambio de modo sin variar el factor, los deltas fraccionarios, la interpolación de 32 ms, la inversión, el clic central y la conversión de rueda lateral. Se verificó el relevo entre rueda y pellizco, incluidas solicitudes pendientes y la ausencia del informe de liberación, con endpoints simulados.
-- Se consultó en solo lectura el perfil Keychron M6 de CachyOS. En KWin 6.8.3 la rueda principal usa un factor de 1,2 y la lateral actúa como desplazamiento vertical durante ese modo.
-- Una prueba DirectComposition midió cinco píxeles físicos de rojo saturado en GDI y Desktop Duplication al 100 %, 800 % y 1600 %. La comprobación óptica usó una franja temporal y restauró la vista inicial. El renderizador de producción verificó exclusión de captura en sus cuatro franjas en una prueba aparte.
-- El servicio Windhawk estaba configurado en inicio automático y ejecutándose. Las comprobaciones de inicio y descarga cubren la propiedad del controlador, los recursos del adaptador y la mensajería. Queda pendiente un reinicio completo de Windows.
+- 0.7.0 regression observed on the machine: the shared PID belonged to a Magnify instance that exited with code 0, while another instance was alive with `MagUIClass`, full screen and the mod's endpoint. Native shortcuts still updated counters, but the host considered the backend disconnected. Reassigning only the PID to the validated owner restored READY without simulating keys or changing zoom. This temporary recovery is not presented as a permanent fix.
+- The user confirmed Start appeared when releasing Win after using the wheel. The hook now keeps the consumed-mouse mark and masks the release before `CallNextHookEx`, including Win auto-repeat and L/R pairs. Tests use fake endpoints; `keybd_event` does not report success, so the release counter records attempts.
+- First wheel: an extra host-owned frame was identified, not a 120-unit threshold. The initial trajectory uses the real capture with at most 16 ms lead and skips the no-op 100 % RPC. Unmeasured latency is not attributed to Windows, and Win+plus is not simulated.
+- 705 checks passed: 86 core, 64 mouse helpers, 118 runtime/ABI, 59 broker callbacks, 140 native adapter, 25 shell, 14 launch and 199 progressive keyboard. DLL, host and integration built with `-Wall -Wextra -Werror`. Visible integration not run.
+- NativeMapping keeps a private registry before the UI. Adversarial tests cover concurrent candidates, exiting relay, rejected lease, fallback publication, late callbacks, allowed metadata, preserved configuration/requests and a single worker start after UI authentication.
+- Installed locally with source/DLL SHA-256 comparison and enabled version. Components reported READY, nativeCaps=0x7f, gateCaps=0x7, lastError=0. A later passive capture logged initial and release mask pairs without SendInput failures; the release counter is still only an attempt, not proof that Start stayed closed.
+- An earlier passive capture showed real snap-backs (102.61 → 100.50 %) without new native commands. Delayed asynchronous setters were isolated: they no longer reach the renderer while the managed target is active. Tests cover late echoes and explicit-command priority without blocking mouse tracking.
+- The user reported Win+middle click did not reset the image. A path published 100 % after the UI setter even if it deferred the renderer change; the echo filter could then discard that pending change. Reset now syncs the active native renderer before confirming. The test uses a fake UI with deferred update; no real input.
+- After fixing asynchronous zoom echoes, the user confirmed smooth wheel and held keyboard. A later 39.98 s passive capture logged three held presses, including numpad keys: − for 1875 ms (449.46 → 102.31 %), + for 1546 ms (102.11 → 516.13 %) and − for 1875 ms (516.13 → 103.86 %). The freeze counter advanced in the same sample or within 32 ms after release; not an exact physical latency measure. That capture logged no new wheel events. Private CSVs are not distributed.
+- New free-spin adaptation: tests for delta subdivision, fast volume, explicit 8×/s limit, 40 ms plus one frame finish, one-unit reversal, cancellation, clock discontinuity and edge exit. A fake microbenchmark of 10,000 mailbox entries took 223 µs on this machine; it does not measure full cost or hardware latency.
+- The user confirmed the free-spin revision with 35 % gain and 700 %/s fast limit tracked spin and braked well, then asked for more travel: final 0.7.5 uses 50 % and 1000 %/s. After installing, the user confirmed enough zoom and good braking.
+- With the final DLL installed and hash-checked, the user confirmed Win+middle click returns to normal size and allows zooming again.
+- Pending: physical confirmation of Start after Win+wheel. Full Windows restart untested. Simulated-backend checks do not certify other mouse/touchpad models or future updates.
+
+## 0.7.0 status
 
-## Estado de 0.8.0
+- **629 automated checks passed**: 77 core, 59 mouse helpers, 103 runtime/ABI, 49 real broker callbacks with fake APIs, 110 native adapter, 25 shell, 14 launch and 192 progressive keyboard. Full x64 build with `-Wall -Wextra -Werror`; Live test built, not run.
+- Functional revision installed and SHA-256-checked against its manifest; version 0.7.0 enabled. Later packaging only fixed the embedded README title: all DLL code and data sections match the installed one; only build metadata differ. Gate/Native/full-screen UI and mouse/reading hooks READY, nativeCaps=0x7f, gateCaps=0x7, offline resolvers, lastError=0. Diagnostics logged physical wheel events after install; this does not replace user confirmation.
+- Passive sample of the final revision, 5.05 s, no synthetic stimuli: main Explorer 0.62 % of one core, second Explorer 0.00 %, Magnify 0.00 %. Working sets: 639.3/154.6/193.8 MiB. Private memory and handles unchanged in all three processes. Whole processes: does not isolate mod cost, measure GPU/physical latency or prove absence of leaks.
+- Startup contract refactor: a validated full-screen UI at 100 % can receive the first target; the renderer is required after the initial setter. Shared fine targets for pinch, wheel and keyboard IPC; a priming failure gets no ACK and no infinite retries.
+- Desktop independent of Task View; snapshot kept until the restore is published, even if the shell signal is withdrawn earlier. A new wheel trajectory does not invalidate its own revision when restoring the view.
+- Progressive keyboard tested with fake clock and renderer: native first tap, initial delay, increasing logarithmic speed, limits, stopped frame, visible release, ahead-of-time targets and direct reversal. Assertion count includes per-frame checks, not independent hardware scenarios.
+- Window cycling: two aggregated notches produce two switches without other input; A→B→C→A and reverse keep order even if MRU changes. Asynchronous focus confirmation, rejection/timeout without advancing, queue of up to six steps expiring in 200 ms, discard on reversal. Menus, dropdowns and tooltips filtered. Fake activation APIs; no real app navigation.
+- Win mouse profile: physical L/R state, Win+S/space/zoom pass through, one mask per consumed press, retryable failure, fractional deltas, limited window switching, expired debt and reversal, DOWN/UP ownership kept when modifiers are released.
+- Cold first pinch limited to 3 %, timer delivery without new HID movement, cancellation on lift, close, input/device/session change or expiry.
+- Startup wheel with a fake test-process PID (Magnify not opened); expiry, cancellation, no stale replay. Unsupported backend keeps native controls; no custom transform is used as a replacement.
+- Read-from-here suppression checked against symbols and disassembly of the exact Magnify. Only three private entries, no persistent binding reset or global cursor write. Unknown identity or incomplete group: originals kept.
+- Real broker callbacks exercised with fake Win32 endpoints: no hooks installed, no real SendInput/PostMessage, including partial mask failure, duplicate DOWN, changing keys/capabilities and recovery after losing UP during lock.
+- Visible integration built but not run. Automated tests generate no keys, clicks or oscillations on the desktop.
 
-- 747 comprobaciones correctas y compilación x64 con `-Wall -Wextra -Werror`. Las pruebas del broker, del adaptador y del reconocimiento usan entradas simuladas.
-- En Windows 11 25H2 (26200.9711), una ventana de prueba conservó sus cuatro regiones de color, posición y tamaño tanto en Windows Graphics Capture por ventana como por monitor, al pasar del 100 % al 150 % con la Lupa nativa. GDI y Desktop Duplication (DXGI) capturaron el aumento en este equipo. En OBS, el método de Windows Graphics Capture permite compartir la imagen sin aplicar la ampliación local.
-- El marco solicita exclusión de captura al compositor antes de mostrarse. La disponibilidad del modo de zoom y la validación de captura dependen de que la Lupa esté en pantalla completa.
-- Instalación local 0.8.0 verificada por SHA-256 de fuente y DLL. El host y la Lupa respondieron READY, con hooks de ratón cargados. Durante el uso se observó la rueda activa y un aumento al 154,99 %. Queda pendiente una prueba física guiada del pellizco y del acorde de botones.
-- Con el modo activo, el compositor confirmó cuatro franjas visibles de 2 píxeles con afinidad de exclusión 0x11. El marco quedó fuera de los fotogramas de prueba de WGC (ventana y monitor) y DXGI (monitor).
+The user rated the pinch and overall behavior of the first 0.7 revision positively, reporting insufficient wheel gain and lost window-cycle steps; the final revision uses 35 % and focus confirmation.
 
-## Estado de 0.7.5
+Pending: physical confirmation of the latest wheel/cycle tuning, OEM and numpad hold/release, first start, UAC/elevated apps, mixed DPI, other machines and full Windows restart. 0.6.0 baseline results are not counted as 0.7 validation.
 
-- Regresión de 0.7.0 observada en el equipo: el PID compartido correspondía a una instancia de Magnify terminada con código 0, mientras otra instancia seguía viva con `MagUIClass`, el fullscreen y el endpoint propio del mod. Los atajos nativos seguían actualizando contadores, pero el host consideraba desconectado el backend. Reasignar únicamente el PID al dueño validado devolvió READY sin simular teclas ni cambiar el zoom. Esta recuperación temporal no se presenta como arreglo permanente.
-- El usuario confirmó que Inicio aparecía al soltar Win después de usar la rueda. El hook ahora conserva la marca de ratón consumido y enmascara la liberación antes de `CallNextHookEx`, incluida la repetición de Win y pares L/R. Las pruebas usan endpoints falsos; `keybd_event` no devuelve confirmación de éxito, así que el contador de liberación registra intentos.
-- Primera rueda: se identificó un frame adicional propio del host, no un umbral de 120 unidades. La trayectoria inicial usa la captura real con máximo 16 ms de adelanto y omite el RPC del 100 % sin cambio. No se atribuye sin medir toda la latencia a Windows ni se simula Win+«+».
-- 705 comprobaciones correctas: 86 núcleo, 64 helpers de ratón, 118 runtime/ABI, 59 callbacks del broker, 140 del adaptador nativo, 25 shell, 14 lanzamiento y 199 teclado progresivo. DLL, host e integración compilados con `-Wall -Wextra -Werror`. La integración visible no se ejecutó.
-- NativeMapping mantiene un registro privado antes de la UI. Las pruebas adversariales cubren candidatos concurrentes, relay que sale, lease rechazada, publicación de fallback, callbacks tardíos, metadatos permitidos, conservación de configuración/solicitudes y arranque único del worker después de autenticar la UI.
-- Instalada localmente con comparación SHA-256 de fuente/DLL y versión habilitada. Los componentes indicaron READY, nativeCaps=0x7f, gateCaps=0x7 y lastError=0. La captura pasiva posterior registró parejas de máscara inicial y de liberación sin fallos de SendInput; el contador de liberación sigue siendo sólo un intento, no prueba de que Inicio permaneciera cerrado.
-- Una captura pasiva anterior mostró retrocesos reales (102,61 → 100,50 %) sin comandos nativos nuevos. Se aislaron setters asíncronos atrasados: ahora no llegan al renderer mientras sigue vigente el objetivo gestionado. Las pruebas cubren ecos tardíos y prioridad de comandos explícitos, sin bloquear el seguimiento del ratón.
-- El usuario notificó que Win+clic central no restablecía la imagen. Se encontró una ruta que publicaba el 100 % tras el setter de UI aunque éste difiriera el cambio del renderer; el filtro de ecos podía descartar después ese cambio pendiente. El reset ahora sincroniza el renderer nativo activo antes de confirmarse. La prueba usa una UI falsa con actualización diferida; no genera entradas reales.
-- Tras corregir los ecos asíncronos del zoom, el usuario confirmó rueda y teclado mantenido fluidos. Una captura pasiva posterior de 39,98 s registró tres pulsaciones mantenidas, incluidas teclas numéricas: − durante 1875 ms (449,46 → 102,31 %), + durante 1546 ms (102,11 → 516,13 %) y − durante 1875 ms (516,13 → 103,86 %). El contador de congelación avanzó en el mismo muestreo o en los siguientes 32 ms tras soltar; no es una medida exacta de latencia física. Esa captura no registró nuevos eventos de rueda. Los CSV privados no se distribuyen.
-- Nueva adaptación para giro libre: pruebas de subdivisión de deltas, volumen rápido, límite explícito 8×/s, final en 40 ms más un frame, inversión de una unidad, cancelación, discontinuidad del reloj y salida de los extremos. Un microbenchmark falso de 10.000 entradas al mailbox tardó 223 µs en este equipo; no mide consumo completo ni latencia de hardware.
-- El usuario confirmó que la revisión de rueda libre con ganancia 35 % y límite rápido 700 %/s seguía mejor el giro y frenaba bien. Después solicitó más recorrido: la 0.7.5 final usa 50 % y 1000 %/s. Tras instalarla, confirmó que amplía lo suficiente y sigue frenando bien.
-- Con la DLL final instalada y comparada por hash, el usuario confirmó que Win+clic central vuelve al tamaño normal y permite ampliar de nuevo.
-- Pendiente: confirmar físicamente el menú Inicio tras usar Win+rueda. No se ha probado un reinicio completo de Windows. Las comprobaciones de backend simulado no certifican otros modelos de ratón/touchpad ni futuras actualizaciones.
+## 0.6.1 status
 
-## Estado de 0.7.0
+- 277 checks without synthetic keys, clicks or zoom on the desktop: the 235 baseline plus 42 for held keyboard.
+- Native first tap, ×2 repeat acceleration, UI buttons, both Win keys, OEM and numpad, layout VK carried by WM_HOTKEY and 32-bit timestamps with bounded validity via a 64-bit clock.
+- Release before a queued repeat, visible factor/position, tracker reactivation if the target hit 100 % while the view is still zoomed, cancellation by new input or session/view changes.
+- Timer failure, missing capabilities, close/reentrancy, reader changing revision or cancelling, UI/renderer state and activeUpdates drain. Freezing writes no custom API transform.
+- Native cadence kept: the current binary limits repeated hotkeys with the same ID to about 125 ms; the change increases the step, not global keyboard speed. Release is detected on the next UI turn, roughly one frame; zero physical latency is not claimed.
+- Installed and hash-checked. A 45 s passive capture logged no presses of the observed keys; it does not show the physical result of the new feature.
 
-- **629 comprobaciones automáticas correctas**: 77 núcleo, 59 helpers de ratón, 103 runtime/ABI, 49 callbacks reales del broker con APIs falsas, 110 adaptador nativo, 25 shell, 14 lanzamiento y 192 teclado progresivo. Compilación completa x64 con `-Wall -Wextra -Werror`; prueba Live compilada, sin ejecutar.
-- Revisión funcional instalada y comparada por SHA-256 con su manifiesto; versión 0.7.0 habilitada. El empaquetado posterior corrige únicamente el título del README integrado: se verificó que todas las secciones de código y datos de la DLL coinciden con la instalada; sólo difieren metadatos de compilación. Gate/Native/UI de pantalla completa y hooks de ratón/lectura verificados READY, nativeCaps=0x7f, gateCaps=0x7, resolutores offline y lastError=0. El diagnóstico registró eventos de rueda físicos tras instalar; esto no sustituye la confirmación del usuario.
-- Muestra pasiva de la revisión final, 5,05 segundos, sin estímulos sintéticos: Explorer principal 0,62 % de un núcleo, segundo Explorer 0,00 %, Magnify 0,00 %. Conjuntos de trabajo: 639,3/154,6/193,8 MiB. Memoria privada y handles sin variación en los tres procesos. Son procesos completos: no aíslan el coste del mod, no miden GPU/latencia física ni demuestran ausencia de fugas.
+Pending: physical confirmation of hold/release, tracking and alternation with wheel/pinch. Baseline hardware, restart and Windows version limitations still apply.
 
-- Refactor del contrato de inicio: una UI de pantalla completa validada al 100 % puede recibir el primer objetivo; el renderer se exige después del setter inicial. Objetivos finos comunes a pinch, wheel y teclado IPC; un fallo de primado no recibe ACK ni genera reintentos infinitos.
-- Escritorio independiente de Task View; instantánea preservada hasta publicar la restauración, incluso cuando la señal del shell se retira antes. Una trayectoria nueva de rueda no invalida su propia revisión al recuperar la vista.
-- Teclado progresivo probado con reloj y renderizador falsos: primer toque nativo, retraso inicial, velocidad logarítmica creciente, límites, frame detenido, suelta visible, objetivos adelantados e inversión directa. El número de aserciones incluye comprobaciones por frame, no escenarios de hardware independientes.
-- Ciclado de ventanas: dos muescas agregadas producen dos cambios sin otra entrada; A→B→C→A y reversa mantienen el orden aunque cambie el MRU. Confirmación asíncrona del foco, rechazo/timeout sin avanzar el ciclo, cola de hasta seis pasos que caducan en 200 ms y descarte al invertir. Se filtran menús, desplegables y tooltips. APIs de activación falsas, sin navegar por aplicaciones reales.
-- Perfil Win de ratón: estado físico L/R, Win+S/espacio/zoom pasantes, una máscara por pulsación consumida, fallo reintentable, deltas fraccionarios, cambio de ventanas limitado, deuda caducada e inversión, y propiedad DOWN/UP conservada al soltar modificadores.
-- Primer pellizco frío limitado a un 3 %, entrega desde timer sin exigir nuevo movimiento HID y cancelación al soltar, cerrar, cambiar de entrada/dispositivo/sesión o caducar.
-- Rueda de arranque con PID falso del proceso de test (sin abrir Magnify); caducidad, cancelación y ausencia de replay antiguo. Backend no compatible conserva los controles nativos; no se usa una transformación propia como reemplazo.
-- Supresión del modo leer-desde-aquí contrastada con símbolos y desensamblado del Magnify exacto. Sólo tres entradas privadas, sin reset persistente de bindings ni escritura global de cursores. Identidad o grupo incompleto: se mantienen los originales.
-- Callbacks reales del broker ejercitados con endpoints Win32 falsos: sin hooks instalados ni SendInput/PostMessage reales, incluyendo falla parcial de máscara, DOWN duplicado, teclas/capacidades que cambian y recuperación tras perder UP durante bloqueo.
-- La integración visible se compiló, pero no se ejecutó. Las pruebas automáticas no generan teclas, clics ni oscilaciones sobre el escritorio.
+## 0.6.0 status
 
-El usuario valoró positivamente el pellizco y el funcionamiento general de la primera revisión 0.7. Señaló ganancia insuficiente de rueda y pérdidas en el ciclo de ventanas; la revisión final usa 35 % y confirmación de foco.
+- 75 core, 53 runtime/ABI, 68 native adapter, 25 shell and 14 public launch tests: 235 checks without zoom or synthetic keys/clicks.
+- Bursts of 10,000 entries, fractional deltas, signed extremes, saturation, reversal, expiry and packets published during a frame. Small first delta with single priming and fine decimal delivery in the same UI turn.
+- Shell protocol tested against a fourth contact after cancel, compatibility rejection, failed initial/deferred Start and failed Continue. A terminal gesture is not reactivated.
+- Explicit keyboard tested with overview already suspended and still pending: restores and wins, without snapping back to 100 %.
+- Profiles tested against differing GUID/age/timestamp, non-executable sections, out-of-image targets and truncated CodeView. The machine's three profiles verified by mapping files as resources, without executing their entry points.
+- Optional symbol failures keep the core; wheel without gate works. An unverified or lost backend receives no fallback public transforms, including from pause/reset.
+- Public COM feedback API checked against SDK 26100 and with a fake launcher, without opening real processes.
 
-Pendiente: confirmación física de esta última afinación de rueda/ciclo, mantener/soltar OEM y numérico, primer arranque, UAC/aplicaciones elevadas, DPI mixtos, otros equipos y reinicio completo de Windows. No se confunden los resultados de la base 0.6.0 con validación de 0.7.
+0.5.0 physical regression: after a positive initial validation, the user reported intermittent Start/Win+S/Win+minus and left click; key recovery confirmed when disabling the mod. Review found an invalid Start→Cancel→Continue/Finish sequence on contact changes, and keyboard commands consumed in overview. Fixes are verified automatically; the regression is not yet attributed to a single cause.
 
-## Estado de 0.6.1
+45 s passive cursor log: no WAIT/APPSTARTING observed; it does not confirm the source of the reported blue indicator. The new option only asks to suppress Magnify startup feedback; other apps' cursors are kept.
 
-- 277 comprobaciones sin teclas, clics ni zoom sintéticos sobre el escritorio: las 235 de la base y 42 específicas del teclado mantenido.
-- Primer toque nativo, aceleración de repeticiones ×2, botones de UI, ambos Win, OEM y numérico, VK de layout transportado por WM_HOTKEY y timestamps de 32 bits con vigencia acotada mediante reloj de 64 bits.
-- Suelta antes de una repetición en cola, factor/posición visibles, reactivación del tracker si el objetivo llegó al 100 % mientras la vista aún está ampliada, y cancelación por entradas nuevas o cambios de sesión/vista.
-- Fallo de timer, capacidades ausentes, cierre/reentrancia, lector que cambia la revisión o cancela, estado de UI/renderizador y drenaje de activeUpdates. La congelación no escribe una transformación propia de API.
-- Se conserva la cadencia nativa: el binario actual limita hotkeys repetidos del mismo identificador a unos 125 ms; el cambio aumenta el paso, no la velocidad global del teclado. La detección de suelta ocurre en el siguiente turno UI, aproximadamente un frame; no se promete latencia física cero.
-- Instalada y comprobada por hash. La captura pasiva de 45 segundos no registró pulsaciones de las teclas observadas; no demuestra el resultado físico de la función nueva.
+Final 0.6.0 installed with SHA-256-verified DLL. Diagnostics: nativeCaps=0x7f, gateCaps=0x7, all three resolvers on verified offline profile, no error. The user confirmed Start, Win+S, Win+plus/minus and normal clicks before/after zoom; also the small first step from 100 %, fast free spin and reversal, alternating with pinch.
 
-Pendiente: confirmación física de mantener/soltar, seguimiento y alternancia con rueda/pellizco. Las limitaciones de hardware, reinicio y versiones de Windows de la base siguen vigentes.
+Pending: full Windows restart, sleep, new side activation with SetForegroundWindow and other machines/displays. The previous mod was left disabled during the fix and the new revision was enabled for that check. No visible zoom oscillations run.
 
-## Estado de 0.6.0
+## 0.5.0 status
 
-- 75 pruebas del núcleo, 53 del runtime/ABI, 68 del adaptador nativo, 25 del shell y 14 del lanzamiento público: 235 comprobaciones sin zoom ni teclas/clics sintéticos.
-- Ráfagas de 10.000 entradas, deltas fraccionarios, extremos signed, saturación, reversión, caducidad y paquetes publicados durante un frame. Primer delta pequeño con primado único y entrega decimal fina en el mismo turno de UI.
-- Protocolo del shell probado ante cuarto contacto después de cancelar, rechazo de compatibilidad, Start inicial/diferido fallido y Continue fallido. Un gesto terminal no se reactiva.
-- Teclado explícito probado con overview ya suspendido y aún pendiente: restaura y prevalece, sin volver inmediatamente al 100 %.
-- Perfiles probados frente a GUID/edad/timestamp distintos, secciones no ejecutables, destinos fuera de imagen y CodeView truncado. Los tres perfiles del equipo se verificaron mapeando los archivos como recursos, sin ejecutar sus entradas.
-- Fallos de símbolos opcionales conservan el núcleo; wheel sin gate funciona. Un backend no verificado o perdido no recibe transformaciones públicas alternativas, ni desde pausa/reset.
-- API pública de feedback COM contrastada con SDK 26100 y comprobada con lanzador falso, sin abrir procesos reales.
+- 65 core, 33 runtime/ABI, 56 native adapter and 18 shell filter tests: 172 total. Simulated backend, desktop unchanged.
+- Wheel tested with fractional deltas, burst accumulation, intermediate decimal trajectory, finish, reversal, limits and cancellation.
+- Real host tested with fake backend: rejects events older than a pinch/reset or keyboard change, keeps several new notches from the same revision and does not turn a wake event into delayed zoom.
+- Native wheel callback tested with successful/failed delivery, opt-out, missing host and multitasking. No second native zoom is applied.
+- Session tests separate connect, lock and sleep. Startup tests cover retry limits, recovery by new input, Win+Esc and temporary renderer rebuild.
+- `MagnifierUI::HandleMouseWheelZoom(int)` and delta/120 use verified against public symbols and disassembly of this machine's Magnify.
+- Windhawk service observed running with automatic start. No Windows restart, sign-out or physical sleep during this review.
 
-Regresión física de 0.5.0: tras una validación inicial positiva, el usuario notificó Inicio/Win+S/Win+«−» y clic izquierdo intermitentes; confirmó recuperación de las teclas al desactivar el mod. La revisión encontró una secuencia inválida Start→Cancel→Continue/Finish al cambiar contactos, y consumo de comandos de teclado en overview. Las correcciones se verifican automáticamente; aún no se atribuye toda la regresión a una sola causa.
+Installed with both components READY, SHA-256-verified DLL and controller owned by the main Explorer. A second folder Explorer was detected and excluded so it does not compete for shared state or recovery shortcuts. Recovery of existing UI/renderers tested with fake callbacks without writing zoom.
 
-Registro pasivo del cursor de 45 segundos: no observó WAIT/APPSTARTING; no confirma el origen del indicador azul referido. La nueva opción solo pide suprimir feedback de arranque de Magnify; conserva cursores de las demás aplicaciones.
+The user confirmed smooth Ctrl+Alt+wheel, reversal and alternation with pinch/keyboard without the reported bugs, and Win+Esc staying closed for five seconds with response to a new gesture. Physical confirmation on this machine; does not certify long-term stability.
 
-La 0.6.0 final está instalada con DLL verificada por SHA-256. Diagnóstico: nativeCaps=0x7f, gateCaps=0x7, los tres resolutores en perfil offline verificado, sin error. El usuario confirmó Inicio, Win+S, Win+«+»/«−» y clics normales antes/después de zoom; también primer paso pequeño desde el 100 %, giro libre rápido e inversión, alternando con pellizco.
+5.03 s passive sample: main Explorer 0.31 % of one core, Magnify 0.00 %. Working sets 549.9 MiB and 195.1 MiB; handles changed by −33 and 0. Whole processes, not isolated mod cost; does not measure wheel latency or prove absence of leaks.
 
-Pendiente: reinicio completo de Windows, suspensión, nueva activación lateral con SetForegroundWindow y otros equipos/pantallas. El mod anterior se dejó desactivado durante la corrección y la nueva revisión se activó para esa comprobación. No se han ejecutado oscilaciones visibles de zoom.
+Pending: fresh session after Windows restart, physical sleep and other machines/displays. No visible synthetic oscillations run.
 
-## Estado de 0.5.0
+## 0.4.0 status
 
-- 65 pruebas del núcleo, 33 del runtime/ABI, 56 del adaptador nativo y 18 del filtro del shell: 172 en total. Backend simulado, sin cambiar el escritorio.
-- La rueda se prueba con deltas fraccionarios, acumulación de ráfagas, trayectoria intermedia decimal, finalización, inversión, límites y cancelación.
-- El host real se prueba con backend falso: rechaza eventos anteriores al pellizco/reset o a un cambio de teclado, conserva varias muescas nuevas de la misma revisión y no convierte un evento de despertar en zoom retrasado.
-- El callback nativo de rueda se prueba con entrega correcta/fallida, opt-out, host ausente y multitarea. Se comprueba que no aplique un segundo zoom nativo.
-- Las pruebas de sesión separan conexión, bloqueo y suspensión. Las de arranque cubren límites de reintentos, recuperación por nueva entrada, Win+Esc y reconstrucción temporal del renderizador.
-- La función MagnifierUI::HandleMouseWheelZoom(int) y el uso de delta/120 se verificaron contra símbolos públicos y desensamblado del Magnify de este equipo.
-- Servicio Windhawk observado en ejecución e inicio automático. No se ha reiniciado Windows, cerrado la sesión ni suspendido físicamente el equipo durante esta revisión.
+Built and installed on the development machine. Diagnostics report READY for the shell filter and native Magnifier, no init error. Installed DLL SHA-256 matches the build artifact. The user confirmed on this machine slow sustained pinch without the observed bugs, alternation with Win + plus/minus, direct side switching, up/down gestures and level/position restore after multitasking.
 
-Instalada con ambos componentes READY, DLL verificada por SHA-256 y controlador perteneciente al Explorer principal. Se detectó un segundo Explorer de carpetas y se excluyó para que no compita por el estado compartido ni los atajos de recuperación. La recuperación de UI/renderizadores preexistentes se prueba con callbacks falsos sin escribir el zoom.
+- 52 core, 21 runtime/ABI, 44 native adapter and 18 shell filter tests: 135 total.
+- Shell filter tested with its real functions and fake callbacks: on-time start, no replay, single cancellation, unknown contacts and four fingers, single side switch and independent visibility reasons.
+- Simulated backend covers Task View at 100 %, overlapping suspend reasons, provisional gestures inside an already suspended view, snapshot preservation and level/position restore.
+- Distinction between live native process and temporarily unavailable renderer checked. A renderer target updated by keyboard is not overwritten by a stale options cache.
+- ClipCursor protection tested during pinch update and hold; keyboard and later release keep native behavior.
+- Signals verified with public symbols and the current binary: Task View is bit 0x2 of MultitaskingViewVisibilityService::ViewShown/ViewDismissed. Show desktop uses Explorer's g_fDesktopRaised. No reliance on window titles or guessing the shell foreground.
+- MoveTo receives full this, 16-aligned RECT and bool. The animation target is updated so a pending transition does not return to a stale position.
 
-El usuario confirmó Ctrl+Alt+rueda fluido, inversión y alternancia con pellizco/teclado sin los fallos consultados. También confirmó Win+Esc cerrado durante cinco segundos y respuesta al nuevo gesto. Es confirmación física de este equipo; no certifica estabilidad prolongada.
+Pending: other touchpad models, other Windows versions and multi-monitor setups. The physical check comes from user feedback; it does not certify long-term stability. Visible automated zoom oscillation tests not repeated.
 
-Muestra pasiva de 5,03 segundos: Explorer principal consumió 0,31 % de un núcleo y Magnify 0,00 %. Sus conjuntos de trabajo fueron 549,9 MiB y 195,1 MiB; los handles variaron −33 y 0. Son procesos completos, no el coste aislado del mod, y esta muestra no mide latencia durante rueda ni demuestra ausencia de fugas.
+## 0.3.2 history
 
-Pendiente: sesión nueva tras reiniciar Windows, suspensión física y otros equipos/pantallas. No se han ejecutado oscilaciones sintéticas visibles.
+The interface path with integer percentages showed stutter and pointer drift; it was disabled and Windows preferences restored. The next revision keeps the decimal factor in intermediate frames and uses the interface only to enter/exit zoom. The user then confirmed the decimal path was smooth and tracking and keyboard alternation worked. After the protection added in 0.3.2, the user confirmed the pointer stayed put and windows stopped jumping during a held pinch. Passing tests alone does not establish perceived smoothness.
 
-## Estado de 0.4.0
+- x64 build with Clang 20.1.3 from Windhawk 1.7.3 and `-Wall -Wextra -Werror`.
+- 48 recognizer tests: speed-based acceleration, HID timing, reversal at limits, keyboard zoom changes, native classification and discard of travel received during startup.
+- 21 runtime/ABI checks: external zoom adoption, recovery at 100 %, anchors after external changes and pointer movement during a pinch in API mode.
+- 27 native adapter checks with simulated backend: single priming, distinct unquantized decimal factors, one write per request, discard of bases older than priming/keyboard, separation of internal changes from real commands, correct thread, recovery, reentrant close and cursor protection, synchronous and deferred, during hold. Keyboard and swipes are verified to be outside that protection.
+- 5 integration tests run against an earlier iteration of the real installed Magnifier: target from the pinch controller, fast changes, IPC increment from the pinch level, return to pinch and recovery at 100 %. The actually rendered factor is checked with `MagGetFullscreenTransform`. The IPC increment is not a physical keypress.
+- Mod installed in Explorer and Magnify; both helpers report `READY`, window hidden, no error. The previous `magnifier-headless` mod is disabled and still installed.
+- Option names identified in the Magnify binary: FollowMouse (16), FollowFocus (17), FollowCaret (18), FollowNarrator (19) and FullScreenTrackingMode (29). Disassembly confirmed mode 1 centers the mouse. The experiment calling the options updater directly was removed after a regression. The final mod keeps native tracking preferences.
+- Independent review found, and allowed fixing, the double write path, internal changes mistaken for keyboard, restarts on repeated percentages and an unload race. The message window is destroyed on its thread; a reentrant close keeps the DLL code until the process exits.
+- Magnifier hooks neither block `MagSetFullscreenTransform` nor replace shortcut behavior. Entering/exiting zoom uses `MagnifierUI::HandleSetZoomLevel(long)`; intermediate decimal factors use `FullscreenMagnifier::ChangeMagnificationFactor(float,CPoint*)`. The captured render thread must match the callback thread before calling it. UI command hooks observe native changes to rebase the recognizer.
+- The user confirmed "works well" alternating pinch, numpad Win+minus and pinch in the native integration before the latest close/start tweaks.
+- After a report of reopening with Win+Esc, automatic restart was removed. After a report of a jump when starting from closed, travel accumulated during the wait and requests from a previous instance were discarded. The user then confirmed Win+Esc stays closed with touchpad and keys untouched for five seconds. Physical latency of that start is unconfirmed; opening Magnify is not claimed to be instant.
 
-La revisión está compilada e instalada en el equipo de desarrollo. El diagnóstico informa READY para el filtro del shell y la Lupa nativa, sin error de inicialización. El hash SHA-256 de la DLL instalada coincide con el artefacto compilado. El usuario confirmó en este equipo el pellizco lento y sostenido sin los fallos observados, la alternancia con Win + «+»/«−», el cambio lateral directo, los gestos arriba/abajo y la restauración del nivel y la posición al salir de multitarea.
+## 0.3.2 physical check
 
-- 52 pruebas del núcleo, 21 de runtime/ABI, 44 del adaptador nativo y 18 del filtro del shell: 135 en total.
-- El filtro del shell se prueba con sus funciones reales y callbacks falsos: inicio puntual, ausencia de replay, cancelación única, contactos desconocidos y cuatro dedos, cambio lateral único y razones de visibilidad independientes.
-- El backend simulado cubre Task View al 100 %, razones de suspensión solapadas, gestos provisionales dentro de una vista ya suspendida, preservación de la instantánea y restauración de nivel/posición.
-- Se comprueba la diferencia entre proceso nativo vivo y renderizador temporalmente indisponible. Se prueba que un objetivo del renderizador actualizado por teclado no se sobrescriba con una caché de opciones antigua.
-- La protección de ClipCursor se prueba durante la actualización del pellizco y durante el hold; el teclado y la liberación posterior conservan su comportamiento nativo.
-- Señales verificadas con los símbolos públicos y el binario actual: Task View es el bit 0x2 de MultitaskingViewVisibilityService::ViewShown/ViewDismissed. Mostrar escritorio usa el dato de Explorer g_fDesktopRaised. No depende de títulos de ventana ni de adivinar el foreground del shell.
-- MoveTo recibe this completo, RECT alineado a 16 y bool. Se solicita actualizar el destino de animación para que una transición pendiente no vuelva a una posición antigua.
+The second reviewer found that `Magnifier::MoveMouse(CPoint)` generates synthetic mouse input and that a deferred restore exists. This function is skipped only during a pinch update, or while the host is alive, identifies a pinch and three contacts remain down. A native keyboard call keeps its behavior, even with fingers down. The protection injects no compensating input and does not modify Windows tracking preferences.
 
-Pendiente: otros modelos de touchpad, otras versiones de Windows y configuraciones con varios monitores. La comprobación física anterior procede de la respuesta del usuario; no certifica estabilidad prolongada. No se han repetido pruebas automáticas visibles de oscilación del zoom.
+Installed source and DLL match the local build by SHA-256. Both helpers are `READY`. User confirmation covers this machine, not all hardware variants.
 
-## Historial de 0.3.2
+## Observed resource usage
 
+5.05 s passive sample with the decimal path loaded: Explorer 0.31 % of one core, Magnify 0.62 %. Working sets 444.6 MiB and 194.8 MiB; handles did not grow in that sample. Whole processes, not isolated mod cost; five seconds do not prove absence of leaks or long-term stability.
 
-La ruta por interfaz con porcentajes enteros mostró tirones y desplazamiento del puntero; se desactivó y se restauraron las preferencias de Windows. La revisión posterior conserva el factor decimal en los fotogramas intermedios y usa la interfaz solo para entrar/salir de ampliación. El usuario confirmó después que la ruta decimal era fluida y que el seguimiento y la alternancia con teclado funcionaban. Tras la protección añadida en 0.3.2, confirmó que el puntero se mantenía y las ventanas dejaban de saltar al sostener el pellizco. Pasar los tests no acredita por sí solo la fluidez percibida.
+An earlier visible test sent 300 targets with zero timeouts, but belonged to a retired iteration. Its polling was limited by Sleep granularity, so it is not presented as physical latency or final-version performance. No automated oscillations were repeated after the user's complaint.
 
-- Compilación x64 con Clang 20.1.3 de Windhawk 1.7.3 y `-Wall -Wextra -Werror`.
-- 48 pruebas del reconocedor: aceleración por velocidad, temporización HID, reversión en los límites, cambios de zoom por teclado, clasificación nativa y descarte del recorrido recibido durante el arranque.
-- 21 comprobaciones de runtime/ABI: incluyen adopción de zoom externo, recuperación al 100 %, anclas tras cambios externos y movimiento del puntero durante un pellizco en el modo API.
-- 27 comprobaciones del adaptador nativo con backend simulado: primado único, factores decimales distintos sin cuantización, una única escritura por solicitud, descarte de bases anteriores al primado/teclado, separación de cambios internos y comandos reales, hilo correcto, recuperación, cierre reentrante y protección del cursor tanto síncrona como diferida durante el hold. Se verifica que el teclado y los deslizamientos quedan fuera de esa protección.
-- 5 pruebas de integración ejecutadas contra una iteración anterior de la Lupa real instalada: objetivo desde el controlador de pellizco, cambios rápidos, incremento por IPC desde el nivel del pellizco, vuelta al pellizco y recuperación al 100 %. Se comprueba el factor realmente renderizado con `MagGetFullscreenTransform`. El incremento por IPC no es una pulsación física de teclado.
-- Se ha instalado el mod en Explorer y Magnify; ambos auxiliares informan `READY`, con ventana oculta y sin error informado. El mod anterior `magnifier-headless` está desactivado y sigue instalado.
-- Se identificaron los nombres de las opciones en el binario de Magnify: FollowMouse (16), FollowFocus (17), FollowCaret (18), FollowNarrator (19) y FullScreenTrackingMode (29). Se confirmó por desensamblado que el modo 1 centra el ratón. Se retiró el experimento que invocaba directamente el actualizador de opciones tras una regresión. El mod final conserva las preferencias nativas de seguimiento.
-- La revisión independiente detectó y permitió corregir la doble ruta de escritura, cambios internos confundidos con teclado, reinicio por porcentajes repetidos y una carrera de descarga. La ventana de mensajes se destruye en su hilo; un cierre reentrante conserva el código de la DLL hasta terminar el proceso.
-- Los hooks de la Lupa no bloquean `MagSetFullscreenTransform` ni reemplazan el comportamiento de los atajos. La entrada/salida de ampliación usa `MagnifierUI::HandleSetZoomLevel(long)`; los factores decimales intermedios usan `FullscreenMagnifier::ChangeMagnificationFactor(float,CPoint*)`. Se exige que el hilo capturado de render coincida con el del callback antes de llamar a este método. Los hooks de comandos de interfaz observan cambios nativos para rebasar el reconocedor.
-- El usuario confirmó «Funciona bien» al alternar pellizco, Win+menos numérico y pellizco en la integración nativa anterior a los últimos ajustes de cierre/arranque.
-- Tras informar de reapertura con Win+Esc, se eliminó el reinicio automático. Tras informar de un salto al arrancar desde cerrada, se descartó el movimiento acumulado durante la espera y las solicitudes de una instancia anterior. El usuario confirmó después que Win+Esc permanece cerrado al dejar el touchpad y las teclas sin tocar durante cinco segundos. La latencia física de ese arranque sigue pendiente de confirmación; no se afirma que abrir Magnify sea instantáneo.
+0.3.2 passive sample, 5.05 s: Explorer 1.55 % of one core, Magnify 0 % at sample resolution; no private memory growth in either. Working sets: 487.0 and 194.8 MiB. Desktop activity explains why these samples are not isolated comparisons of mod cost.
 
-## Comprobación física de 0.3.2
+## Pending in 0.3.2
 
-El segundo revisor identificó que `Magnifier::MoveMouse(CPoint)` genera entrada de ratón sintética y que existe una restauración diferida. Se omite esta función únicamente durante una actualización de pellizco o mientras el host está vivo, identifica un pellizco y siguen tres contactos apoyados. Una llamada de teclado nativo conserva su comportamiento, incluso con los dedos apoyados. La protección no inyecta entradas para compensar ni modifica las preferencias de seguimiento de Windows.
+- Long, repeated cold-start, finger-hold and tracking tests on other machines.
+- Generalize physical checks to other devices and conditions; current confirmations are for this machine.
+- Settings changes from the Windhawk UI, including reversible hiding.
+- The four native swipes, two/four-finger gestures, lock and sleep in the final version.
+- Mixed-DPI monitors and elevated apps.
 
-Fuente y DLL instaladas coinciden por SHA-256 con la compilación local. Los dos auxiliares están `READY`. La confirmación del usuario cubre esta máquina, no todas las variantes de hardware.
+Integration tests briefly change zoom and are optional. They do not run in CI or on build. Synthetic tests alone do not prove physical touchpad quality.
 
-## Consumo observado
+## History
 
-Muestra pasiva de 5,05 segundos con la ruta decimal cargada: Explorer consumió 0,31 % de un núcleo y Magnify 0,62 %. El conjunto de trabajo fue 444,6 MiB y 194,8 MiB respectivamente; los handles no crecieron en esa muestra. Son procesos completos, no el coste aislado del mod, y cinco segundos no demuestran ausencia de fugas o estabilidad prolongada.
+## 0.2.0 status
 
-Una prueba visible anterior envió 300 objetivos con cero timeouts, pero pertenecía a una iteración retirada. Su sondeo estaba limitado por la granularidad de Sleep, por lo que no se presenta como latencia física ni como rendimiento de la versión final. No se repitieron oscilaciones automáticas después de la queja del usuario.
+- 37 recognizer and filter-state tests, including jump-free start, fixed zoom point and suppression of a multitasking gesture classified as a pinch.
+- 12 runtime and mod ABI export checks.
+- Windows reports `TouchpadGesturesController.IsSupported` as true on this machine.
+- Microsoft public symbols and disassembly of the installed version confirm the signatures used by the four hooks. The `StartSwipe` context is passed as an 8-byte value on x64.
+- Native filter installed and loaded in Explorer; state memory returns `Native gate: READY` and the correct shell PID.
+- A native hook call with three contacts was received and forwarded through the original Windows path.
+- During a 0.2 capture, the reader received 585 reports, assembled 196 frames and recognized a pinch without decode errors.
+- Permanent execution of the built-in Explorer thread verified: `Native gate: READY`, `hostEnabled=1` and heartbeat updated. No external test host needed.
+- The 0.2 build and its checks also pass on GitHub Actions, run `42421864166`.
+- Feel and conflict suppression in physical gestures of the final version await user confirmation.
 
-Muestra pasiva de 0.3.2 durante 5,05 segundos: Explorer 1,55 % de un núcleo y Magnify 0 % en la resolución de la muestra; ambos sin crecimiento de memoria privada. Conjuntos de trabajo: 487,0 y 194,8 MiB. La actividad del escritorio explica que estas muestras no sean comparaciones aisladas del coste del mod.
+An extra zoom API test stopped on detecting another active magnification. The installer closes this session's previous Magnifier and restores 100 % before enabling the mod.
 
-## Pendiente en 0.3.2
+## 0.1 history
 
-- Pruebas prolongadas y repetidas de arranque en frío, mantener los dedos y seguimiento en otros equipos.
-- Generalizar las comprobaciones físicas a otros dispositivos y condiciones; las confirmaciones actuales corresponden a esta máquina.
-- Cambios de ajustes desde la interfaz de Windhawk, incluida la ocultación reversible.
-- Los cuatro deslizamientos nativos, gestos de dos/cuatro dedos, bloqueo y suspensión en la versión final.
-- Monitores con DPI distintos y aplicaciones elevadas.
+The physical test recognized 6 pinches and 2 swipes in 1,505 frames. The user reported conflicts with multitasking, lag and poor tracking feel. This version misses the goal; the synthetic tests it passed did not cover real coexistence with Windows.
 
-Las pruebas de integración cambian brevemente el zoom y son optativas. No se ejecutan en CI ni por compilar. Las pruebas sintéticas no demuestran por sí solas la calidad de un touchpad físico.
+## Earlier 0.1 prototype checks
 
-## Historial
+- x64 build with Clang 20.1.3 bundled with Windhawk 1.7.3.
+- Build with `-Wall -Wextra -Werror`.
+- 31 tests for the recognizer, zoom limits, swipe rejection, contact changes, invalid data, noise, timing and HID report assembly.
+- Standalone host and mod DLL build.
+- 12 runtime checks: HID units and coordinates, PE load without running code and ABI exports used by Windhawk.
+- Extra build with the official mods repository compatibility script, using the distributable file's metadata and options.
 
-## Estado de 0.2.0
+## Development machine and initial checks
 
-- 37 pruebas del reconocedor y del estado de filtrado, incluidos inicio sin salto, punto de zoom fijo y supresión de un gesto de multitarea cuando se clasifica como pellizco.
-- 12 comprobaciones del runtime y de las exportaciones ABI del mod.
-- Windows confirma que `TouchpadGesturesController.IsSupported` es verdadero en esta máquina.
-- Los símbolos públicos de Microsoft y el desensamblado de la versión instalada confirman las firmas usadas por los cuatro hooks. El contexto de `StartSwipe` se pasa como un valor de 8 bytes en x64.
-- El filtro nativo se ha instalado y cargado en Explorer; la memoria de estado devuelve `Native gate: READY` y el PID correcto del shell.
-- Se ha recibido una llamada al hook nativo con tres contactos y se ha reenviado por el camino original de Windows.
-- Durante una captura de 0.2, el lector recibió 585 informes, ensambló 196 fotogramas y reconoció un pellizco sin errores de decodificación.
-- Se ha verificado la ejecución permanente del hilo integrado en Explorer: `Native gate: READY`, `hostEnabled=1` y señal de vida actualizada. No necesita un host de prueba externo.
-- La compilación de 0.2 y sus comprobaciones también pasan en GitHub Actions, ejecución `42421864166`.
-- La sensación de uso y la supresión del conflicto en los gestos físicos de la versión final siguen pendientes de confirmación del usuario.
+- Windows 11 25H2, build 26200.9711.
+- Raw Input enumeration identifies a compatible Precision Touchpad HID descriptor.
+- A 60 s capture detected the device but received zero reports: no proof of physical gesture recognition.
+- The zoom API accepts 110 %, returns the applied magnification and can restore 100 %.
+- The build script does not modify the gesture registry. Values observed before testing: three-finger swipes enabled and four-finger swipes configured.
 
-Una prueba adicional de la API de ampliación se detuvo al detectar otra ampliación activa. El instalador cierra la Lupa anterior de esta sesión y restaura el 100 % antes de activar el mod.
+## Pending manual validation
 
-## Historial de 0.1
+- Tracking quality, perceived latency and zoom tied to finger movement in 0.2.
+- Settings changes from the Windhawk UI.
+- A pinch must not also trigger a native Windows swipe.
+- Three-finger app switching left/right, show desktop down and multitasking up, before and after zooming.
+- Two-finger app zoom and four-finger gestures keep their behavior.
+- Recovery shortcuts, pause/resume and disabling the mod while the desktop is zoomed.
+- Sleep, session lock and device removal while zoomed.
+- Elevated apps, multiple displays and different DPI scales.
 
-La prueba física reconoció 6 pellizcos y 2 deslizamientos en 1.505 fotogramas. El usuario informó de conflictos con la multitarea, retraso y mala sensación de seguimiento. Esta versión no cumple el objetivo; las pruebas sintéticas que pasaba no cubrían la convivencia real con Windows.
+A successful build or synthetic test must not be read as proof of these conditions.
 
-## Verificaciones anteriores del prototipo 0.1
-
-- Compilación x64 con Clang 20.1.3 incluido con Windhawk 1.7.3.
-- Compilación con `-Wall -Wextra -Werror`.
-- 31 pruebas del reconocedor, límites del zoom, rechazo de deslizamientos, cambios de contactos, datos inválidos, ruido, temporización y ensamblado de informes HID.
-- Compilación del host independiente y de la DLL del mod.
-- 12 comprobaciones del runtime: unidades y coordenadas HID, carga del PE sin ejecutar código y exportaciones ABI que utiliza Windhawk.
-- Compilación adicional con el script de compatibilidad del repositorio oficial de mods, usando los metadatos y opciones del archivo distribuible.
-
-## Máquina de desarrollo y comprobaciones iniciales
-
-- Windows 11 25H2, compilación 26200.9711.
-- La enumeración Raw Input identifica un descriptor HID de Precision Touchpad compatible.
-- Una captura de 60 segundos detectó el dispositivo, pero recibió cero informes: no acredita reconocimiento físico de los gestos.
-- La API de ampliación acepta 110 %, devuelve la ampliación aplicada y permite restaurar el 100 %.
-- El script de compilación no modifica el registro de gestos. Los valores observados antes de las pruebas: deslizamientos de tres dedos habilitados y deslizamientos de cuatro dedos configurados.
-
-## Pendiente de validación manual
-
-- Calidad del seguimiento, latencia percibida y ampliación ligada al movimiento de los dedos en 0.2.
-- Cambios de ajustes desde la interfaz de Windhawk.
-- Que un pellizco no active también un deslizamiento nativo de Windows.
-- Cambio de aplicaciones a izquierda/derecha, mostrar escritorio abajo y multitarea arriba con tres dedos, antes y después de usar zoom.
-- Que el zoom de aplicaciones con dos dedos y los gestos de cuatro dedos conserven su comportamiento.
-- Atajos de recuperación, pausar/reanudar y desactivación del mod mientras el escritorio está ampliado.
-- Suspensión, bloqueo de sesión y retirada del dispositivo mientras hay ampliación.
-- Aplicaciones elevadas, múltiples pantallas y escalas de DPI diferentes.
-
-No se debe interpretar una compilación correcta ni una prueba sintética como demostración de estas condiciones.
-
-La interfaz de Windhawk se abrió durante la comprobación, pero los controles no respondieron a la automatización. La versión 0.2 se instaló posteriormente mediante el script local elevado; el registro de este hecho no implica que la calidad de uso ya esté validada.
+The Windhawk UI was opened during the check, but its controls did not respond to automation. Version 0.2 was later installed via the elevated local script; recording this does not imply usage quality is validated.

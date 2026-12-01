@@ -1,11 +1,11 @@
-# Desarrollo
+# Development
 
-- Este proyecto es independiente de cualquier otro proyecto del escritorio.
-- El mod distribuible es un único archivo: `mods/kde-pinch-zoom.wh.cpp`.
-- Mantén los gestos de Windows intactos: no escribas en la configuración del touchpad.
-- Ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1` antes de publicar.
-- Las pruebas sintéticas no demuestran compatibilidad con un touchpad físico. Documenta por separado las comprobaciones realizadas en hardware.
-- No habilites el mod ni inicies otro Windhawk automáticamente desde scripts de compilación.
-- El usuario ha autorizado integrar `magnifier-headless`: el instalador puede desactivar ese mod antiguo, conservándolo instalado, para evitar dos hooks de ocultación simultáneos. No modifiques otros mods.
+- Independent of any other desktop project.
+- The distributable mod is a single file: `mods/kde-pinch-zoom.wh.cpp`.
+- Leave Windows gestures intact: never write touchpad settings.
+- Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1` before publishing.
+- Synthetic tests do not prove compatibility with a physical touchpad. Document hardware checks separately.
+- Build scripts must not enable the mod or start another Windhawk instance.
+- The user authorized integrating `magnifier-headless`: the installer may disable that old mod, keeping it installed, to avoid two concurrent hide hooks. Do not modify other mods.
 
-- El usuario autorizó el cambio lateral directo de ventana: se puede interceptar ese deslizamiento, sin escribir la configuración de gestos de Windows. Arriba/abajo y cuatro dedos conservan sus acciones nativas. El zoom sigue siendo global, sin perfiles por ventana.
+- The user authorized direct horizontal window switching: that swipe may be intercepted without writing Windows gesture settings. Up/down and four-finger swipes keep their native actions. Zoom stays global, with no per-window profiles.

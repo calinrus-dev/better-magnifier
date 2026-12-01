@@ -1,97 +1,97 @@
-# Referencia de Better Visual
+# Better Visual reference
 
-[Inicio](../README.md) · [Descargas](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.2.0) · [Validación](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.2.0) · [Validation](VALIDATION.md)
 
-## Instalación local y actualización
+## Local install and update
 
-El paquete compilado utiliza la instalación estándar de Windhawk x64. Conserva juntas las carpetas `build`, `mods` y `scripts`. El instalador verifica la fuente y la DLL contra `build/build-info.json` y registra el resultado en `build/install-result.json`.
+The prebuilt package uses the standard Windhawk x64 installation. Keep the `build`, `mods` and `scripts` folders together. The installer verifies the source and DLL against `build/build-info.json` and writes the result to `build/install-result.json`.
 
-- **Actualización.** Windhawk descarga la DLL anterior antes de cambiar a la nueva. Si la DLL sigue cargada, se restaura la configuración previa. Si Windhawk se queda en **Cerrando…**, prueba con la Lupa cerrada mediante **Win + Esc**.
-- **Instalación previa de Magnifier Headless Mode.** El instalador desactiva `magnifier-headless`, conservándolo instalado. Si compilas en Windhawk, desactiva ese mod antes de activar Better Visual para evitar dos controles de ocultación.
-- **Desactivar.** Usa **Desactivar** en Windhawk o ejecuta el instalador con `-Disable`. Si la Lupa sigue abierta al descargar el mod, recupera sus controles.
-- **Ajustes desde consola.** `-WheelStep 20` aplica el paso del 20 % en una instalación existente. `-Acceleration 35 -MaximumZoom 0` cambia la aceleración del pellizco y usa el límite nativo.
+- **Update.** Windhawk unloads the previous DLL before switching to the new one. If the DLL stays loaded, the previous configuration is restored. If Windhawk hangs while closing the mod, retry with Magnifier closed via **Win + Esc**.
+- **Existing Magnifier Headless Mode.** The installer disables `magnifier-headless` and keeps it installed. When compiling in Windhawk, disable that mod before enabling Better Visual to avoid two hide controllers.
+- **Disable.** Use **Disable** in Windhawk or run the installer with `-Disable`. If Magnifier is still open when the mod unloads, its controls are restored.
+- **Settings from the console.** `-WheelStep 20` sets a 20 % step on an existing install. `-Acceleration 35 -MaximumZoom 0` sets pinch acceleration and uses the native limit.
 
-Puedes elegir los componentes desde PowerShell. Por ejemplo, para usar pellizco y teclado con un marco azul:
+Components can be selected from PowerShell. Example: pinch and keyboard with a blue border:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1 -Core On -Touchpad On -Mouse Off -DarkMode Off -BorderColor Blue
 ```
 
-`-Core`, `-Touchpad`, `-Mouse`, `-MouseChord`, `-DarkMode` y `-Border` aceptan `On` y `Off`. `-BorderColor` acepta `Red`, `Blue` y `Yellow`. Los ajustes omitidos conservan el valor anterior o toman el predeterminado en una instalación nueva. Para instalar solo el tema oscuro, usa `-Core Off -DarkMode On`.
+`-Core`, `-Touchpad`, `-Mouse`, `-MouseChord`, `-DarkMode` and `-Border` accept `On` and `Off`. `-BorderColor` accepts `Red`, `Blue` and `Yellow`. Omitted settings keep their previous value, or the default on a new install. Dark mode only: `-Core Off -DarkMode On`.
 
-Windhawk carga el mod en Explorer al iniciar la sesión. La Lupa se prepara en segundo plano al 100 % y puede volver a abrirse con un pellizco, **Win + rueda** o **Win + «+»** tras cerrarla. El reconocimiento de símbolos puede tardar en el primer arranque.
+Windhawk loads the mod into Explorer at sign-in. Magnifier is prepared in the background at 100 % and can be reopened after closing with a pinch, **Win + wheel** or **Win + plus**. Symbol resolution can take a while on first start.
 
-## Ajustes de Windhawk
+## Windhawk settings
 
-Los nombres de los ajustes coinciden con la pestaña **Ajustes** del mod.
+Names match the mod's **Settings** tab.
 
-### Funciones opcionales
+### Optional features
 
-- **Núcleo de zoom del escritorio** gestiona la Lupa en pantalla completa y el zoom de teclado. Los controles del touchpad y el ratón usan este núcleo.
-- **Desactivar controles del touchpad** deja a Windows sus gestos de tres dedos. El núcleo y la rueda siguen disponibles según sus propios ajustes.
-- **Desactivar controles del ratón** deja el ratón con el comportamiento de Windows. El pellizco y el teclado pueden seguir ampliando.
-- **Desactivar acorde de clic izquierdo y derecho** conserva la rueda y deja pasar los clics ordinarios directamente. Con el acorde activo, el primer botón puede esperar hasta 45 ms. Los mensajes de ratón identificados por Windows como lápiz o pantalla táctil se dejan pasar. [Identificación de eventos de lápiz y pantalla táctil](https://learn.microsoft.com/windows/win32/tablet/system-events-and-mouse-messages)
-- **Modo oscuro para diálogos clásicos de Windows** funciona con un ajuste propio, además de los controles de zoom.
-- **Color del marco del zoom** elige rojo, azul o amarillo. **Ocultar marco del zoom** oculta el indicador mientras la ampliación sigue disponible.
+- **Desktop zoom core** runs full-screen Magnifier and keyboard zoom. Touchpad and mouse controls depend on it.
+- **Disable touchpad controls** returns three-finger gestures to Windows. Core and wheel follow their own settings.
+- **Disable mouse controls** restores default Windows mouse behavior. Pinch and keyboard can still zoom.
+- **Disable left/right click zoom toggle** keeps the wheel and passes ordinary clicks straight through. With the chord on, the first button can wait up to 45 ms. Mouse messages that Windows identifies as pen or touch pass through. [Identifying pen and touch events](https://learn.microsoft.com/windows/win32/tablet/system-events-and-mouse-messages)
+- **Dark mode for classic Windows dialogs** has its own setting, independent of the zoom controls.
+- **Active zoom border color** selects red, blue or yellow. **Hide the active zoom border** hides the indicator; zoom stays available.
 
-### Pellizco y teclado
+### Pinch and keyboard
 
-- **Zoom sensitivity (%)** parte de 100 %. **Pinch acceleration (%)** parte de 35 % y admite 0 para dejar una respuesta proporcional. **Pinch activation threshold (%)** parte de 3 %. **Reverse pinch direction** intercambia acercar y alejar.
-- **Keep the pointer stationary during a pinch** omite los reajustes sintéticos que hace la Lupa durante el gesto y sigue permitiendo el movimiento físico del ratón. La protección termina al levantar los dedos o al perderse el gesto.
-- **Maximum zoom (%)** usa el rango nativo de 100 a 1600 % cuando vale 0.
-- **Keyboard zoom increment (%)** conserva el incremento de Windows cuando vale 0. **Progressive keyboard hold speed** parte de 2. El valor 1 usa la repetición estándar y de 2 a 4 regula la velocidad máxima. La rampa comienza al mantener el atajo 200 ms. Al soltar se conserva la escala y la posición visibles.
-- **Observe only (recognition without zoom)** permite comprobar la detección de gestos manteniendo la escala actual.
+- **Zoom sensitivity (%)** defaults to 100 %. **Pinch acceleration (%)** defaults to 35 %; 0 gives a proportional response. **Pinch activation threshold (%)** defaults to 3 %. **Reverse pinch direction** swaps zoom in and out.
+- **Keep the pointer stationary during a pinch** skips Magnifier's synthetic pointer adjustments during the gesture; physical mouse movement still works. Protection ends when the fingers lift or the gesture is lost.
+- **Maximum zoom (%)** set to 0 uses the native 100–1600 % range.
+- **Keyboard zoom increment (%)** set to 0 keeps the Windows increment. **Progressive keyboard hold speed** defaults to 2: 1 uses standard repeat, 2–4 set the maximum speed. The ramp starts after holding the shortcut for 200 ms. Releasing keeps the visible scale and position.
+- **Observe only (recognition without zoom)** tests gesture detection while keeping the current scale.
 
-### Ratón y ventanas
+### Mouse and windows
 
-- **Smooth mouse wheel zoom** controla el zoom continuo por rueda. **Wheel zoom per notch (%)** parte de 20 % y admite valores de 1 a 100 %. Una muesca aplica un factor de 1,2 y los deltas fraccionarios cuentan proporcionalmente. Se agrupan por cuadro y se aplica una transición de 32 ms. Si comienza un pellizco, se descarta la rueda pendiente y el gesto de ampliación conserva al menos el último nivel confirmado por la Lupa.
-- **Use Win + mouse wheel for zoom** permite usar **Win + rueda** y **Win + clic central**. Este último vuelve al 100 % y apaga el modo. Desactivar el ajuste cambia el modificador de zoom a **Ctrl + Alt**.
-- **Ctrl+Alt + mouse wheel switches windows** funciona en el perfil Win. Limita su recorrido pendiente a seis pasos y 200 ms. **Extra Ctrl+Alt mouse window actions** está desactivado por defecto. Al activarlo, **Ctrl + Alt + clic central** maximiza o restaura y **Ctrl + Alt + clic derecho** minimiza.
-- El clic izquierdo y derecho simultáneo funciona sin modificadores. En ventanas elevadas, Windows recibe los clics directamente. Con el modo activo, la rueda lateral se convierte en desplazamiento vertical. Al apagarlo, conserva la entrada horizontal.
-- **Switch windows directly with a horizontal three-finger swipe** cambia una ventana por gesto. Izquierda avanza y derecha retrocede. Desactívalo para usar el selector lateral de Windows. Los deslizamientos arriba y abajo mantienen la acción de Windows.
-- **Show Task View at 100 percent** restaura el nivel y la posición anteriores al salir de la vista de tareas. Una entrada explícita de zoom también restaura la vista anterior. El escritorio sigue siendo ampliable, incluso después de **Win + D**.
+- **Smooth mouse wheel zoom** controls continuous wheel zoom. **Wheel zoom per notch (%)** defaults to 20 % and accepts 1–100 %. One notch applies a factor of 1.2; fractional deltas count proportionally. Deltas are batched per frame with a 32 ms transition. When a pinch starts, pending wheel input is discarded and a zoom-in gesture keeps at least the last level confirmed by Magnifier.
+- **Use Win + mouse wheel for zoom** enables **Win + wheel** and **Win + middle click**; the latter returns to 100 % and turns the mode off. Disabling it switches the zoom modifier to **Ctrl + Alt**.
+- **Ctrl+Alt + mouse wheel switches windows** works in the Win profile, with pending travel capped at six steps and 200 ms. **Extra Ctrl+Alt mouse window actions** is off by default; when on, **Ctrl + Alt + middle click** maximizes/restores and **Ctrl + Alt + right click** minimizes.
+- The simultaneous left + right click works without modifiers. In elevated windows, Windows receives the clicks directly. With the mode on, the side wheel becomes vertical scrolling; with it off, horizontal input is kept.
+- **Switch windows directly with a horizontal three-finger swipe** switches one window per gesture: left goes forward, right goes back. Turn it off to use the Windows side switcher. Up and down swipes keep their Windows action.
+- **Show Task View at 100 percent** restores the previous level and position when leaving Task View. Explicit zoom input also restores the previous view. The desktop stays zoomable, including after **Win + D**.
 
-### Lupa y tema
+### Magnifier and theme
 
-- **Hide Windows Magnifier window and touch controls** oculta la interfaz de la Lupa mientras su motor permanece disponible. **Suppress Magnifier startup feedback cursor** solicita que Windows omita el indicador azul al arrancarla.
-- **Disable Magnifier click-to-read and its reading cursor** evita activar la lectura de la Lupa mediante **Ctrl + Alt + clic izquierdo** en binarios compatibles. Si la lectura ya estaba activa, sal de ella o vuelve a abrir la Lupa. Narrador y los demás atajos de lectura conservan su función.
-- **Native Windows Magnifier integration** combina el pellizco, la rueda continua y los atajos. Puedes desactivar la integración para usar los controles estándar de la Lupa.
-- **Dark mode for classic Windows dialogs** usa el tema de aplicaciones de Windows y respeta alto contraste. Se aplica a determinados diálogos y hojas de propiedades de Explorer y de varios applets de Windows. Los menús, la portada y las categorías del Panel de control usan los recursos nativos de Windows.
+- **Hide Windows Magnifier window and touch controls** hides the Magnifier UI while its engine stays available. **Suppress Magnifier startup feedback cursor** asks Windows to skip the blue startup indicator.
+- **Disable Magnifier click-to-read and its reading cursor** prevents Magnifier reading via **Ctrl + Alt + left click** on supported binaries. If reading was already active, exit it or reopen Magnifier. Narrator and other reading shortcuts are unaffected.
+- **Native Windows Magnifier integration** combines pinch, continuous wheel and shortcuts. Turn it off to use the standard Magnifier controls.
+- **Dark mode for classic Windows dialogs** follows the Windows app theme and respects high contrast. It applies to specific dialogs and property sheets in Explorer and several Windows applets. Menus, the Control Panel home page and categories use native Windows resources.
 
-## Vista y captura
+## View and capture
 
-En **Configuración → Accesibilidad → Lupa → Vista** se ajusta el seguimiento del puntero, el foco del teclado, el cursor de texto y Narrador. En modo **Dentro de los bordes**, la vista se desplaza al acercar el puntero a un borde. En modo **Centrado**, se desplaza de forma continua cuando mueves el puntero.
+**Settings → Accessibility → Magnifier** controls tracking of the mouse pointer, keyboard focus, text cursor and Narrator. With the pointer kept **within the edges of the screen**, the view pans when the pointer nears an edge. With it **centered on the screen**, the view pans continuously as the pointer moves.
 
-El marco de DirectComposition compensa el zoom de cada monitor para conservar un grosor objetivo de cinco píxeles físicos en los cuatro lados. Solicita a Windows la exclusión de captura. En la prueba con OBS, **Captura de ventana** y **Captura de pantalla → Moderno (WGC)** compartieron el contenido sin la ampliación del escritorio. DXGI capturó la ampliación en ese equipo. La [validación](VALIDATION.md) identifica qué mediciones corresponden a versiones anteriores.
+The DirectComposition border compensates each monitor's zoom to keep a target thickness of five physical pixels on all four sides. It requests capture exclusion from Windows. In the OBS test, **Window Capture** and **Display Capture** with Windows Graphics Capture (WGC) shared content without the desktop magnification. DXGI captured the magnification on that machine. [Validation](VALIDATION.md) marks which measurements belong to earlier versions.
 
-## Diagnóstico
+## Diagnostics
 
-Ejecuta este comando desde la carpeta del paquete x64.
+Run from the x64 package folder:
 
 ```powershell
 .\build\pinch-zoom-host.exe --status
 ```
 
-Comprueba que figuran **Native gate: READY** y **Windows Magnifier: READY**. `actualZoom` muestra el nivel que comunica la Lupa. `--reset` solicita el 100 %. Los valores de resolución `1` y `2` indican el perfil local verificado y la resolución por símbolos, respectivamente.
+Check for **Native gate: READY** and **Windows Magnifier: READY**. `actualZoom` is the level reported by Magnifier. `--reset` requests 100 %. Resolution values `1` and `2` mean verified local profile and symbol resolution, respectively.
 
-Para observar los informes HID y contar gestos durante 30 segundos, usa `.\build\pinch-zoom-host.exe --diagnose --seconds 30` con el host de Windhawk desactivado. El diagnóstico cuenta informes sin almacenar coordenadas de los dedos.
+To inspect HID reports and count gestures for 30 seconds, run `.\build\pinch-zoom-host.exe --diagnose --seconds 30` with the Windhawk host disabled. Diagnostics count reports without storing finger coordinates.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-performance.ps1
 ```
 
-La medición predeterminada muestrea cinco segundos de CPU y memoria de los procesos completos de Explorer y Magnify. Con `-Exercise`, una prueba visible cambia temporalmente el zoom y restaura el nivel inicial. Ejecútala cuando puedas dejar quietos el touchpad y el ratón. La latencia medida es la entrega por IPC, sujeta al intervalo de sondeo.
+By default this samples five seconds of CPU and memory for the whole Explorer and Magnify processes. With `-Exercise`, a visible test changes zoom temporarily and restores the initial level; run it when touchpad and mouse can stay untouched. Measured latency is IPC delivery, bounded by the polling interval.
 
-## Compatibilidad tras actualizaciones de Windows
+## Compatibility after Windows updates
 
-El lector HID y el filtro de gestos se ejecutan en Explorer. El complemento de Magnify se comunica con ese controlador para aplicar objetivos sobre la Lupa en pantalla completa. La integración nativa de zoom en Windows 11 x64 usa perfiles locales para las imágenes de las compilaciones 26200.9711 y 26200.9974 con Windhawk 1.7.3. Para el pellizco se requiere un Precision Touchpad con contactos HID. El tema oscuro tiene su propia comprobación de compatibilidad. Los modos lente y acoplado y el escritorio seguro de UAC quedan fuera del alcance. Consulta la [validación](VALIDATION.md) para combinaciones pendientes, como DPI mixtos y distintos monitores.
+The HID reader and gesture filter run in Explorer. The Magnify component talks to that controller to apply targets to full-screen Magnifier. Native zoom integration on Windows 11 x64 uses local profiles for the images of builds 26200.9711 and 26200.9974 with Windhawk 1.7.3. Pinch requires a Precision Touchpad with HID contacts. Dark mode has its own compatibility check. Lens and docked modes and the UAC secure desktop are out of scope. See [validation](VALIDATION.md) for pending combinations such as mixed DPI and different monitors.
 
-Cada perfil local verifica el GUID y la edad CodeView, el tamaño, el timestamp PE y las secciones de destino. La identidad del binario decide si puede usarse ese perfil. Cuando falta un perfil en la compilación 26200, se buscan firmas exactas por medio de la caché de Windhawk y de los PDB de Microsoft. La validación de direcciones se aplica antes de activar cada grupo de funciones.
+Each local profile verifies the CodeView GUID and age, size, PE timestamp and target sections. Binary identity decides whether a profile can be used. When build 26200 has no matching profile, exact signatures are searched through the Windhawk cache and Microsoft PDBs. Addresses are validated before each function group is enabled.
 
-En 26200.9974, la Lupa aplica los niveles del monitor activo en pasos de un punto porcentual. El mod acumula la entrada de la rueda y del pellizco antes de entregar esos niveles. Mantener Win + «+» o «−» usa la repetición nativa de Windows. Vista de tareas sigue el comportamiento de Windows en este perfil.
+On 26200.9974, Magnifier applies active-monitor levels in one-percentage-point steps. The mod accumulates wheel and pinch input before delivering those levels. Holding Win + plus/minus uses native Windows repeat. Task View follows Windows behavior on this profile.
 
-Si Windows cambia una función opcional, el motor conserva las funciones cuyos grupos completos siguen disponibles. Por ejemplo, sin la protección de puntero verificada se usa el seguimiento nativo. Si falta el filtro del shell, el touchpad conserva sus gestos normales y el teclado y la rueda pueden seguir ampliando si el motor está disponible. Si falta el núcleo, se usan la Lupa visible y sus atajos estándar.
+If Windows changes an optional function, the engine keeps every feature whose function group is still complete. For example, without verified pointer protection, native tracking is used. Without the shell filter, the touchpad keeps its normal gestures and keyboard and wheel can still zoom if the engine is available. Without the core, the visible Magnifier and its standard shortcuts are used.
 
-El arranque en frío conserva una muesca de rueda por un máximo de 1,5 segundos o un primer aumento de pellizco de hasta 3 % si los tres dedos siguen apoyados. Bloqueo, suspensión y desconexión invalidan las entradas pendientes. El diagnóstico muestra las capacidades y el estado del motor.
+Cold start keeps one wheel notch for up to 1.5 seconds, or a first pinch increase of up to 3 % while all three fingers stay down. Lock, sleep and disconnect invalidate pending input. Diagnostics show engine capabilities and state.
 
-La tecla **Win** por sí sola conserva Inicio. Durante un atajo de ratón consumido por el mod, el observador enmascara la activación de Inicio mediante una pulsación neutra. Si Windows rechaza la entrada sintética por UIPI, el evento físico se deja pasar. [SendInput y UIPI](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput) · [Máscara del menú](https://github.com/AutoHotkey/AutoHotkeyDocs/blob/v2/docs/lib/A_MenuMaskKey.htm)
+**Win** alone still opens Start. During a mouse shortcut consumed by the mod, the observer masks Start activation with a neutral keystroke. If Windows rejects synthetic input due to UIPI, the physical event passes through. [SendInput and UIPI](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput) · [Menu mask key](https://github.com/AutoHotkey/AutoHotkeyDocs/blob/v2/docs/lib/A_MenuMaskKey.htm)

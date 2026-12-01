@@ -9,14 +9,14 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildPath = Join-Path $projectRoot 'build'
 $compiler = Join-Path $WindhawkPath 'Compiler\bin\clang++.exe'
 if (-not (Test-Path -LiteralPath $compiler)) {
-    throw "No se encuentra el compilador de Windhawk: $compiler. Usa -WindhawkPath."
+    throw "Windhawk compiler not found: $compiler. Use -WindhawkPath."
 }
 $iniPath = Join-Path $WindhawkPath 'windhawk.ini'
 $engineEntry = Get-Content -LiteralPath $iniPath | Where-Object { $_ -match '^EnginePath=' } | Select-Object -First 1
-if (-not $engineEntry) { throw 'Falta EnginePath en windhawk.ini.' }
+if (-not $engineEntry) { throw 'EnginePath missing in windhawk.ini.' }
 $enginePath = Join-Path $WindhawkPath ($engineEntry -replace '^EnginePath=', '')
 $library = Join-Path $enginePath '64\windhawk.lib'
-if (-not (Test-Path -LiteralPath $library)) { throw "Falta la biblioteca x64: $library" }
+if (-not (Test-Path -LiteralPath $library)) { throw "Missing x64 library: $library" }
 New-Item -ItemType Directory -Path $buildPath -Force | Out-Null
 $parseTokens = $null
 $parseErrors = $null
@@ -30,7 +30,7 @@ function Invoke-Compile([string]$Name, [string[]]$Arguments) {
     $lines = $Arguments | ForEach-Object { '"' + ($_ -replace '\\', '/' -replace '"', '\"') + '"' }
     [IO.File]::WriteAllLines($response, $lines, [Text.UTF8Encoding]::new($false))
     & $compiler "@$response"
-    if ($LASTEXITCODE -ne 0) { throw "Ha fallado la compilacion: $Name ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: $Name ($LASTEXITCODE)" }
 }
 
 $common = @('-target', 'x86_64-w64-mingw32', '-std=c++23', '-O2', '-static', '-Wall', '-Wextra', '-Werror',
@@ -39,14 +39,14 @@ $source = Join-Path $projectRoot 'mods\kde-pinch-zoom.wh.cpp'
 $sourceText = Get-Content -LiteralPath $source -Raw -Encoding UTF8
 $id = [regex]::Match($sourceText, '(?m)^// @id\s+(\S+)').Groups[1].Value
 $version = [regex]::Match($sourceText, '(?m)^// @version\s+(\S+)').Groups[1].Value
-if ($id -ne 'kde-pinch-zoom' -or -not $version) { throw 'Metadatos del mod invalidos.' }
+if ($id -ne 'kde-pinch-zoom' -or -not $version) { throw 'Invalid mod metadata.' }
 function Invoke-Test([string]$Name, [string]$Source, [string[]]$Flags = @(), [string[]]$Arguments = @()) {
     $executable = Join-Path $buildPath "$Name.exe"
     Invoke-Compile $Name ($common + @((Join-Path $projectRoot $Source), '-o', $executable) + $Flags)
     $output = & $executable @Arguments
     if ($LASTEXITCODE -ne 0) {
         $output | Write-Host
-        throw "Han fallado las pruebas de $Name ($LASTEXITCODE)."
+        throw "$Name tests failed ($LASTEXITCODE)."
     }
     $output | Select-Object -Last 1 | Write-Host
     $output | ForEach-Object { Write-Verbose $_ }
@@ -75,13 +75,13 @@ Invoke-Compile 'native-performance' ($common + @('-municode', (Join-Path $projec
 
 if ($Diagnose) {
     & $hostExe --diagnose --seconds 3
-    if ($LASTEXITCODE -ne 0) { throw "Ha fallado el diagnostico ($LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { throw "Diagnostics failed ($LASTEXITCODE)." }
 }
 if ($SmokeZoom) {
     & $hostExe --smoke-zoom
-    if ($LASTEXITCODE -ne 0) { throw "Ha fallado la prueba de ampliacion ($LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { throw "Zoom test failed ($LASTEXITCODE)." }
 }
 $buildInfo = @{ version=$version; sourceSha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash;
     dllSha256=(Get-FileHash -LiteralPath (Join-Path $buildPath 'kde-pinch-zoom.dll') -Algorithm SHA256).Hash }
 [IO.File]::WriteAllText((Join-Path $buildPath 'build-info.json'), ($buildInfo | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-Write-Host 'Correcto: reconocedor, runtime/ABI, host de diagnostico y DLL x64 de Windhawk.'
+Write-Host 'OK: recognizer, runtime/ABI, diagnostic host and Windhawk x64 DLL.'
