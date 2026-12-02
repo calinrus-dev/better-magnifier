@@ -1,14 +1,14 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.7.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.8.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
 The prebuilt package uses the standard Windhawk x64 installation. Keep the `build`, `mods` and `scripts` folders together. The installer verifies the source and DLL against `build/build-info.json` and writes the result to `build/install-result.json`.
 
 - **Update.** Windhawk unloads the previous DLL before switching to the new one. If the DLL stays loaded, the previous configuration is restored. If Windhawk hangs while closing the mod, retry with Magnifier closed via **Win + Esc**.
-- **Existing Magnifier Headless Mode.** The installer disables `magnifier-headless` and keeps it installed. When compiling in Windhawk, disable that mod before enabling Better Magnifier to avoid two hide controllers.
-- **Disable.** Use **Disable** in Windhawk or run the installer with `-Disable`. If Magnifier is still open when the mod unloads, its controls are restored.
+- **Existing Magnifier Headless Mode.** The installer temporarily disables an enabled `magnifier-headless` while Better Magnifier manages the Magnifier window. Running the installer with `-Core Off` or `-Disable` restores the previous enabled state. A previously disabled or uninstalled copy keeps that state.
+- **Disable.** Use **Disable** in Windhawk or run the installer with `-Disable`. The Windhawk button changes Better Magnifier only. If Magnifier is still open when Better Magnifier unloads, its controls are restored. To hand control back to a previously enabled Magnifier Headless, run the installer with `-Disable`. If you manage both mods directly in Windhawk, enable one hide controller at a time.
 - **Settings from the console.** `-WheelStep 20` sets a 20 % step on an existing install. `-Acceleration 35 -MaximumZoom 0` sets pinch acceleration and uses the native limit.
 
 Components can be selected from PowerShell. Example: pinch and keyboard with a blue border:

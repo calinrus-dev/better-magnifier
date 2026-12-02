@@ -21,15 +21,14 @@ $machine = $null
 $key = $null
 $previous = $null
 $previousSettings = $null
+$settingsChanged = $false
 $previousSource = $null
 $sourceDestination = $null
 $modified = $false
 $sourceChanged = $false
 $copiedNewDll = $false
 $installedDll = $null
-$legacyKey = $null
-$legacyDisabled = $null
-$legacyChanged = $false
+$legacyChange = @{ Key = $null; Previous = $null; Changed = $false }
 $installLock = $null
 $anotherInstall = $false
 function Enter-InstallLock {
@@ -52,16 +51,47 @@ function Save-Values($RegistryKey) {
     }
     return $saved
 }
+function Sync-LegacyHeadless($Machine, $ModKey, [bool]$UseIntegratedHiding, $Change) {
+    $markerName = 'LegacyHeadlessWasDisabled'
+    $saved = $ModKey.GetValue($markerName, $null)
+    if (!$UseIntegratedHiding -and $null -eq $saved) { return }
+    $Change.Key = $Machine.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods\magnifier-headless', $true)
+    if ($Change.Key) {
+        $disabled = $Change.Key.GetValue('Disabled', $null)
+        if ($UseIntegratedHiding) {
+            # A user-disabled mod needs no change or new ownership marker.
+            if ($disabled) { return }
+            # Older versions recorded 0 (enabled) or 1 (already disabled).
+            # 2 preserves the implicit enabled state where Disabled did not exist.
+            $saved = if ($null -eq $disabled) { 2 } else { 0 }
+            $ModKey.SetValue($markerName, $saved, 'DWord')
+            $ModKey.Flush()
+            $Change.Key.SetValue('Disabled', 1, 'DWord')
+        } elseif ($saved -in 0, 2 -and $disabled -eq 1) {
+            if ($saved -eq 2) { $Change.Key.DeleteValue('Disabled', $false) }
+            else { $Change.Key.SetValue('Disabled', 0, 'DWord') }
+        } else {
+            # It was already disabled, or the user has since re-enabled it.
+            $ModKey.DeleteValue($markerName, $false)
+            return
+        }
+        $Change.Previous = $disabled
+        $Change.Changed = $true
+        $Change.Key.Flush()
+        if ($UseIntegratedHiding) { return }
+    }
+    $ModKey.DeleteValue($markerName, $false)
+}
 function Undo-ModInstall {
     if ($modified) {
         $key.SetValue('Disabled', 1, 'DWord')
         $key.Flush()
         if ($null -ne $previous) {
             Restore-Values $key $previous 'Disabled'
-            if ($null -ne $previousSettings) {
+            if ($settingsChanged -and $null -ne $previousSettings) {
                 $restoreSettings = $key.CreateSubKey('Settings', $true)
                 try { Restore-Values $restoreSettings $previousSettings } finally { $restoreSettings.Close() }
-            } else {
+            } elseif ($settingsChanged) {
                 $key.DeleteSubKey('Settings', $false)
             }
         }
@@ -72,10 +102,10 @@ function Undo-ModInstall {
                 Remove-Item -LiteralPath $sourceDestination
             }
         }
-        if ($legacyChanged) {
-            if ($null -eq $legacyDisabled) { $legacyKey.DeleteValue('Disabled', $false) }
-            else { $legacyKey.SetValue('Disabled', $legacyDisabled, 'DWord') }
-            $legacyKey.Flush()
+        if ($legacyChange.Changed) {
+            if ($null -eq $legacyChange.Previous) { $legacyChange.Key.DeleteValue('Disabled', $false) }
+            else { $legacyChange.Key.SetValue('Disabled', $legacyChange.Previous, 'DWord') }
+            $legacyChange.Key.Flush()
         }
         if ($null -eq $previous) {
             # First install: return to the original absence of this mod.
@@ -150,10 +180,13 @@ try {
         $result.action = 'disable'
         $key = $machine.OpenSubKey($registryPath, $true)
         if ($null -eq $key) { throw 'This local mod is not installed.' }
+        $previous = Save-Values $key
+        $modified = $true
         $key.SetValue('Disabled', 1, 'DWord')
         $key.Flush()
+        Sync-LegacyHeadless $machine $key $false $legacyChange
         $result.success = $true
-        $result.message = 'Only local@kde-pinch-zoom was disabled.'
+        $result.message = 'Disabled local@kde-pinch-zoom.'
     } else {
         $sourcePath = Join-Path $projectRoot 'mods\kde-pinch-zoom.wh.cpp'
         $dllPath = Join-Path $projectRoot 'build\kde-pinch-zoom.dll'
@@ -224,6 +257,7 @@ try {
         $key.SetValue('Include', ($includes -join '|'), 'String')
         $key.SetValue('Exclude', '', 'String')
         $key.SetValue('Version', $version, 'String')
+        $settingsChanged = $true
         $settings = $key.CreateSubKey('Settings', $true)
         try {
             $defaults = @{enabled=1; observeOnly=0; sensitivity=100; acceleration=35; invertPinch=0; threshold=3;
@@ -251,21 +285,12 @@ try {
             $useIntegratedHiding = $settings.GetValue('enabled', 1) -and $settings.GetValue('keyboardInterop', 1) -and
                 $settings.GetValue('hideMagnifier', 1) -and -not $settings.GetValue('observeOnly', 0)
         } finally { $settings.Close() }
-        # The integrated hider and the old headless mod can conflict.
-        if ($useIntegratedHiding) {
-            $legacyKey = $machine.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods\magnifier-headless', $true)
-        }
-        if ($legacyKey) {
-            $legacyDisabled = $legacyKey.GetValue('Disabled', $null)
-            if ($null -eq $key.GetValue('LegacyHeadlessWasDisabled', $null)) { $key.SetValue('LegacyHeadlessWasDisabled', [int]$legacyDisabled, 'DWord') }
-            $legacyKey.SetValue('Disabled', 1, 'DWord')
-            $legacyChanged = $true
-            $legacyKey.Flush()
-        }
+        if ($useIntegratedHiding) { Sync-LegacyHeadless $machine $key $true $legacyChange }
         # Windhawk reloads settings when this marker changes. Publish it after all preferences.
         Set-SettingsChangeTime $key
         $key.SetValue('Disabled', 0, 'DWord')
         $key.Flush()
+        if (!$useIntegratedHiding) { Sync-LegacyHeadless $machine $key $false $legacyChange }
         Get-ChildItem -LiteralPath $modsPath -Filter ($modId + '_*.dll') -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne $libraryName } |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
@@ -285,7 +310,7 @@ try {
         }
     }
 } finally {
-    if ($legacyKey) { $legacyKey.Close() }
+    if ($legacyChange.Key) { $legacyChange.Key.Close() }
     if ($null -ne $key) { $key.Close() }
     if ($null -ne $machine) { $machine.Close() }
     if (!$anotherInstall) {

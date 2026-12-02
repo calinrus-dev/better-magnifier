@@ -2,7 +2,7 @@
 
 Continuous desktop zoom for Windows 10 and 11 x64 on top of the native Magnifier. Windhawk mod inspired by KWin: three-finger pinch, mouse wheel or keyboard.
 
-[**Download 1.7.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.7.0) · [Settings & diagnostics](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
+[**Download 1.8.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.8.0) · [Settings & diagnostics](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
 
 [![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml)
 
@@ -17,9 +17,9 @@ Continuous desktop zoom for Windows 10 and 11 x64 on top of the native Magnifier
 
 ## Install
 
-**From Windhawk.** Download [better-magnifier.wh.cpp](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.7.0/better-magnifier.wh.cpp), choose **Create a New Mod**, replace the template and compile. Upgrading an older install edits the existing mod in place; the Windhawk mod ID (`local@kde-pinch-zoom`) is kept for upgrade compatibility.
+**From Windhawk.** Download [better-magnifier.wh.cpp](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.8.0/better-magnifier.wh.cpp), choose **Create a New Mod**, replace the template and compile. Upgrading an older install edits the existing mod in place; the Windhawk mod ID (`local@kde-pinch-zoom`) is kept for upgrade compatibility.
 
-**Prebuilt x64 package.** Extract [better-magnifier-1.7.0-windows-x64.zip](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.7.0/better-magnifier-1.7.0-windows-x64.zip) ([SHA256SUMS.txt](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.7.0/SHA256SUMS.txt)) and run from an elevated PowerShell:
+**Prebuilt x64 package.** Extract [better-magnifier-1.8.0-windows-x64.zip](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.8.0/better-magnifier-1.8.0-windows-x64.zip) ([SHA256SUMS.txt](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.8.0/SHA256SUMS.txt)) and run from an elevated PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1

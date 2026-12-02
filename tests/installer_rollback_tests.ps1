@@ -6,7 +6,7 @@ $tokens = $null
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($functionName in 'Save-Values', 'Restore-Values', 'Undo-ModInstall', 'Set-SettingsChangeTime', 'Enter-InstallLock') {
+foreach ($functionName in 'Save-Values', 'Restore-Values', 'Undo-ModInstall', 'Set-SettingsChangeTime', 'Enter-InstallLock', 'Sync-LegacyHeadless') {
     $definition = $ast.Find({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -35,12 +35,77 @@ class TestKey {
         if (!$this.Children.ContainsKey($name)) { $this.Children[$name] = [TestKey]::new() }
         return $this.Children[$name]
     }
+    [TestKey] OpenSubKey([string]$name, [bool]$writable) { return $this.Children[$name] }
     [void] DeleteSubKey([string]$name, [bool]$throwIfMissing) { $this.Children.Remove($name) }
     [void] DeleteSubKeyTree([string]$name, [bool]$throwIfMissing) { $this.Children.Remove($name) }
     [void] Flush() {}
     [void] Close() {}
 }
 function Assert([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
+
+# Exercise the exact -Disable entry point with the in-memory registry.
+$disable = $ast.Find({
+    param($node)
+    $node -is [Management.Automation.Language.IfStatementAst] -and $node.Clauses[0].Item1.Extent.Text -eq '$Disable'
+}, $true)
+$disableCommand = [scriptblock]::Create(($disable.Clauses[0].Item2.Statements.Extent.Text -join [Environment]::NewLine))
+function Test-DisableHandoff {
+    $machine = [TestKey]::new()
+    $registryPath = 'test-mod'
+    $managed = $machine.CreateSubKey($registryPath, $true)
+    $headless = $machine.CreateSubKey('SOFTWARE\Windhawk\Engine\Mods\magnifier-headless', $true)
+    $managed.SetValue('LegacyHeadlessWasDisabled', 0, 'DWord')
+    $headless.SetValue('Disabled', 1, 'DWord')
+    $result = @{}
+    $legacyChange = @{}
+    . $disableCommand
+    Assert ($result.success -and $managed.Values.Disabled.Value -eq 1) 'Disable did not switch off Better Magnifier.'
+    Assert ($headless.GetValue('Disabled', 0) -eq 0) 'Disable left the previously enabled Magnifier Headless switched off.'
+    Assert (!$managed.Values.ContainsKey('LegacyHeadlessWasDisabled')) 'Disable retained an obsolete ownership marker.'
+}
+Test-DisableHandoff
+
+function Test-HidingTransitions {
+    $machine = [TestKey]::new()
+    $key = $machine.CreateSubKey('test-mod', $true)
+    $legacyPath = 'SOFTWARE\Windhawk\Engine\Mods\magnifier-headless'
+    $headless = $machine.CreateSubKey($legacyPath, $true)
+    $headless.SetValue('CustomOption', 32, 'DWord')
+    Sync-LegacyHeadless $machine $key $true @{}
+    Assert ($headless.Values.Disabled.Value -eq 1) 'Integrated hiding did not acquire the implicit enabled state.'
+    Sync-LegacyHeadless $machine $key $true @{}
+    $previous = Save-Values $key
+    $legacyChange = @{}
+    Sync-LegacyHeadless $machine $key $false $legacyChange
+    Assert (!$headless.Values.ContainsKey('Disabled') -and !$key.Values.ContainsKey('LegacyHeadlessWasDisabled')) 'Hiding off did not restore an implicitly enabled mod after an upgrade.'
+
+    $modified = $true
+    $settingsChanged = $false
+    $sourceChanged = $false
+    $copiedNewDll = $false
+    $settings = $key.CreateSubKey('Settings', $true)
+    $settings.SetValue('wheelStep', 37, 'DWord')
+    Undo-ModInstall
+    Assert ($headless.Values.Disabled.Value -eq 1 -and $key.Values.LegacyHeadlessWasDisabled.Value -eq 2) 'Failed handoff did not restore ownership.'
+    Assert ($key.Children.Settings.Values.wheelStep.Value -eq 37) 'Failed disable changed unrelated local settings.'
+    Assert ($headless.Values.CustomOption.Value -eq 32) 'Handoff changed unrelated legacy preferences.'
+
+    $headless.SetValue('Disabled', 0, 'DWord')
+    Sync-LegacyHeadless $machine $key $false @{}
+    Assert ($headless.Values.Disabled.Value -eq 0 -and $headless.Values.ContainsKey('Disabled')) 'Handoff overwrote a manual change.'
+    $headless.SetValue('Disabled', 1, 'DWord')
+    Sync-LegacyHeadless $machine $key $true @{}
+    Assert (!$key.Values.ContainsKey('LegacyHeadlessWasDisabled')) 'Installer claimed a manually disabled mod.'
+    $key.SetValue('LegacyHeadlessWasDisabled', 1, 'DWord')
+    Sync-LegacyHeadless $machine $key $false @{}
+    Assert ($headless.Values.Disabled.Value -eq 1 -and !$key.Values.ContainsKey('LegacyHeadlessWasDisabled')) 'Migration enabled a legacy mod that was disabled before the original install.'
+
+    $machine.DeleteSubKeyTree($legacyPath, $false)
+    $key.SetValue('LegacyHeadlessWasDisabled', 0, 'DWord')
+    Sync-LegacyHeadless $machine $key $false @{}
+    Assert (!$machine.Children.ContainsKey($legacyPath) -and !$key.Values.ContainsKey('LegacyHeadlessWasDisabled')) 'Handoff recreated a removed mod or kept its marker.'
+}
+Test-HidingTransitions
 
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('better-magnifier-rollback-' + [guid]::NewGuid())
 $null = [IO.Directory]::CreateDirectory($fixture)
@@ -62,8 +127,7 @@ try {
     $previousSource = $null
     $legacyKey = [TestKey]::new()
     $legacyKey.SetValue('Disabled', 1, 'DWord')
-    $legacyDisabled = $null
-    $legacyChanged = $true
+    $legacyChange = @{ Key = $legacyKey; Previous = $null; Changed = $true }
     [IO.File]::WriteAllText($sourceDestination, 'new')
     [IO.File]::WriteAllText($installedDll, 'new')
     Undo-ModInstall
@@ -81,7 +145,8 @@ try {
     $key.SetValue('Disabled', 1, 'DWord')
     $previousSource = [byte[]](0, 128, 255)
     [IO.File]::WriteAllText($sourceDestination, 'replacement')
-    $legacyChanged = $false
+    $legacyChange = @{}
+    $settingsChanged = $true
     $copiedNewDll = $false
     [IO.File]::WriteAllText($installedDll, 'already staged earlier')
     Undo-ModInstall
@@ -124,7 +189,7 @@ try {
     Assert ($null -ne $retry) 'Retry could not acquire the released lock.'
     $retry.ReleaseMutex()
     $retry.Dispose()
-    'Installer: 4 rollback scenarios, settings markers and lock contention passed.'
+    'Installer: rollback, settings markers, lock contention and Magnifier Headless handoff passed.'
 } finally {
     foreach ($path in $installedDll, $sourceDestination) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($fixture)

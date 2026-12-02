@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0 — 2026-12-02
+
+- Disabling Better Magnifier with the installer, or turning off its integrated hiding, returns control to Magnifier Headless when the installer had disabled it. Existing preferences, an absent registry value and manual changes are preserved. Failed updates restore the previous ownership state.
+
 ## 1.7.0 — 2026-12-02
 
 - Wheel events retain their original capture time. A delayed host discards expired zoom and window-switch input after 200 ms. The cold-start window also expires 1.5 seconds after capture. Fresh input keeps working after a stall.
