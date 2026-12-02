@@ -1,5 +1,7 @@
 # Better Magnifier para Windows
 
+[English](QUICK-GUIDE.md)
+
 Better Magnifier amplía el escritorio con la Lupa de Windows. Puedes usar el teclado, la rueda del ratón o un pellizco de tres dedos en un panel táctil de precisión.
 
 ## Instalar o actualizar

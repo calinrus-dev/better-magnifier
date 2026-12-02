@@ -2,7 +2,7 @@
 
 Control Windows’ full-screen Magnifier with a three-finger pinch, the mouse wheel or the keyboard. Better Magnifier is a Windhawk mod for x64 Windows. Windows renders the desktop and tracks the pointer and text cursor.
 
-[**Download 4.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v4.0.0) · [Guía en español](docs/GUIA-ES.md) · [Settings & diagnostics](docs/REFERENCE.md) · [Tested configurations](docs/VALIDATION.md)
+[**Download 4.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v4.0.0) · [Quick guide](docs/QUICK-GUIDE.md) / [Guía en español](docs/GUIA-ES.md) · [Settings & diagnostics](docs/REFERENCE.md) · [Tested configurations](docs/VALIDATION.md)
 
 [![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml)
 
