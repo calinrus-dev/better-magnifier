@@ -161,7 +161,7 @@ int main() {
         auto contacts = fingers();
         contacts.push_back({99, {0, 0}, false});
         const auto frame = a.feed({3, 10, contacts}, 0);
-        require(frame && frame->size() == 3, "parallel frame padding not removed");
+        require(frame && frame->contacts.size() == 3, "parallel frame padding not removed");
     });
     test("hybrid HID reports assemble exactly one complete frame", [] {
         pinch::FrameAssembler a;
@@ -169,7 +169,7 @@ int main() {
         require(!a.feed({3, 10, {contacts[0]}}, 0), "partial frame emitted");
         require(!a.feed({0, 10, {contacts[1]}}, 1), "partial frame emitted");
         const auto frame = a.feed({0, 10, {contacts[2]}}, 2);
-        require(frame && frame->size() == 3, "hybrid frame not assembled");
+        require(frame && frame->contacts.size() == 3, "hybrid frame not assembled");
     });
     test("different devices cannot share a hybrid frame", [] {
         pinch::FrameAssembler a, b;
@@ -183,6 +183,32 @@ int main() {
         a.feed({3, 10, {contacts[0]}}, 0);
         require(!a.feed({0, 11, {contacts[1], contacts[2]}}, 1), "scan times combined");
     });
+    test("a timestamp first seen in a continuation identifies the whole hybrid frame", [] {
+        pinch::FrameAssembler a;
+        const auto contacts = fingers();
+        require(!a.feed({3, std::nullopt, {contacts[0]}}, 0), "partial frame emitted");
+        require(!a.feed({0, 40, {contacts[1]}}, 1), "partial continuation emitted");
+        require(!a.feed({0, 41, {contacts[2]}}, 2), "contacts from scans 40 and 41 were joined");
+        require(a.feed({3, 42, contacts}, 3).has_value(), "normal input failed to resume");
+    });
+    test("timing follows the completed frame even when scan times are intermittent", [] {
+        pinch::FrameAssembler a;
+        pinch::FrameTiming timing;
+        const auto contacts = fingers();
+        const auto first = a.feed({3, 100, contacts}, 0);
+        require(first && first->scan == 100, "initial scan lost");
+        timing.advance(first->scan, 1000);
+        require(!a.feed({3, std::nullopt, {contacts[0]}}, 1), "partial frame emitted");
+        const auto later = a.feed({0, 180, {contacts[1], contacts[2]}}, 2);
+        require(later && later->scan == 180, "continuation timestamp lost");
+        near(timing.advance(later->scan, 1001), 8);
+        const auto unclocked = a.feed({3, std::nullopt, contacts}, 3);
+        require(unclocked && !unclocked->scan, "unclocked frame inherited a previous scan");
+        near(timing.advance(unclocked->scan, 1010), 9);
+        const auto release = a.feed({0, 340, {}}, 4);
+        require(release && release->contacts.empty() && release->scan == 340, "release timestamp lost");
+        near(timing.advance(release->scan, 1016), 6);
+    });
     test("hybrid frame timeout discards missing contacts", [] {
         pinch::FrameAssembler a;
         const auto contacts = fingers();
@@ -194,7 +220,7 @@ int main() {
         const auto contacts = fingers();
         a.feed({3, 10, {contacts[0]}}, 0);
         const auto frame = a.feed({3, 11, contacts}, 1);
-        require(frame && frame->size() == 3, "new frame not assembled");
+        require(frame && frame->contacts.size() == 3, "new frame not assembled");
     });
     test("invalid contact counts are bounded", [] {
         pinch::FrameAssembler a;
@@ -203,7 +229,7 @@ int main() {
     test("an empty HID report releases contacts", [] {
         pinch::FrameAssembler a;
         const auto frame = a.feed({0, 10, {{0, {}, false}}}, 0);
-        require(frame && frame->empty(), "release report ignored");
+        require(frame && frame->contacts.empty(), "release report ignored");
     });
     test("smoothing is monotonic and independent of frame subdivision", [] {
         const double once = pinch::smooth(1, 2, 32, 40);

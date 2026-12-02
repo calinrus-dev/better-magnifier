@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         1.5.0
+// @version         1.6.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -185,6 +185,10 @@ struct Report {
     std::optional<std::uint32_t> scan;
     std::vector<Contact> contacts;
 };
+struct ContactFrame {
+    std::span<const Contact> contacts;
+    std::optional<std::uint32_t> scan;
+};
 
 // Each HID device owns an assembler. Count > 0 starts a hybrid frame; zero
 // continues it. Never publish incomplete frames or join different scan times.
@@ -202,7 +206,7 @@ public:
         size_ = 0;
     }
     // The returned view remains valid until the next call to feed.
-    std::optional<std::span<const Contact>> feed(const Report& report, std::uint64_t now) {
+    std::optional<ContactFrame> feed(const Report& report, std::uint64_t now) {
         if (report.count > kMaxContacts) {
             reset();
             return std::nullopt;
@@ -214,17 +218,17 @@ public:
         if (report.count) {
             reset();
             expected_ = report.count;
-            scan_ = report.scan;
             started_ = now;
         } else if (!expected_) {
             // Ignore orphan hybrid continuations; a fully released report is
             // still useful because it ends a gesture immediately.
             if (std::none_of(report.contacts.begin(), report.contacts.end(),
                              [](const Contact& c) { return c.down; })) {
-                return std::span<const Contact>{};
+                return ContactFrame{{}, report.scan};
             }
             return std::nullopt;
         }
+        if (report.scan) scan_ = report.scan;
         for (const auto& contact : report.contacts) {
             if (size_ == expected_) {
                 break;  // Remaining descriptor slots are padding.
@@ -234,7 +238,7 @@ public:
         if (size_ < expected_) {
             return std::nullopt;
         }
-        const std::span<const Contact> result{contacts_.data(), size_};
+        const ContactFrame result{{contacts_.data(), size_}, scan_};
         reset();
         return result;
     }
@@ -1990,7 +1994,6 @@ struct Device {
     pinch::Report report;
     pinch::Recognizer recognizer;
     pinch::FrameTiming timing;
-    std::optional<std::uint32_t> frameScan;
     unsigned activeContacts = 0;
     bool waitForRelease = false;
     bool waitingForNative = false;
@@ -3597,7 +3600,6 @@ class Host {
         decoded.contacts.clear();
         decoded.count = *contactCount;
         decoded.scan = dev.hasScan ? value(kDigitizer, dev.scanCollection, kScanTime) : std::nullopt;
-        if (decoded.count && decoded.scan) dev.frameScan = decoded.scan;
         for (const auto& slot : dev.slots) {
             if (length == 0 || (slot.reportId != 0 && static_cast<UCHAR>(bytes[0]) != slot.reportId)) {
                 continue;
@@ -3632,8 +3634,8 @@ class Host {
         }
         const auto now = GetTickCount64();
         if (const auto complete = dev.assembler.feed(decoded, now)) {
-            const double elapsed = dev.timing.advance(dev.frameScan, preciseMilliseconds(now));
-            frame(handle, dev, *complete, now, elapsed);
+            const double elapsed = dev.timing.advance(complete->scan, preciseMilliseconds(now));
+            frame(handle, dev, complete->contacts, now, elapsed);
         }
     }
     void rawInput(HRAWINPUT handle) {

@@ -4,6 +4,20 @@ Review date: 2 December 2026.
 
 ## Stabilization plan
 
+### 1.6 through 2.0
+
+| Version | Change | How to check it |
+|---|---|---|
+| 1.6 | Assemble HID contact frames using their own scan timestamps. | Feed partial, conflicting and untimed reports to the recognizer. |
+| 1.7 | Expire wheel events from the moment of capture. | Stall the wheel consumer, advance the clock and check window switching and zoom. |
+| 1.8 | Restore the legacy Magnifier Headless setting when integrated hiding is released. | Test takeover, release and rollback with an isolated registry fixture. |
+| 1.9 | Report live component readiness in a machine-readable format. | Parse the diagnostic response and check its exit status on Windows. |
+| 2.0 | Verify an installed copy against a release package. | Test modified files and run the verifier after a real upgrade. |
+
+Each milestone has its own x64 build, automated suite, commit, tag and release package.
+
+### 1.4 and 1.5
+
 | Milestone | Work | Acceptance check |
 |---|---|---|
 | 1.4.0 | Make installation and failure recovery predictable. Correct heartbeat diagnostics. | Exercise failed first installs and upgrades in isolation. Build the Windows x64 DLL and run the complete suite. Verify the source and DLL against the manifest inside the release package. |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0 — 2026-12-02
+
+- Hybrid touchpad reports now keep their scan time with the assembled frame. Continuations from different scans are discarded even when the first packet omits its timestamp. Untimed frames use the local clock for pinch acceleration.
+
 ## 1.5.0 — 2026-12-02
 
 - A rejected touchpad frame cannot reuse the direction of a previous horizontal swipe and switch windows.
