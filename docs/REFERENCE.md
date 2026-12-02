@@ -1,6 +1,6 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.8.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.9.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
@@ -63,6 +63,8 @@ Names match the mod's **Settings** tab.
 The DirectComposition border compensates each monitor's zoom to keep a target thickness of five physical pixels on all four sides. It requests capture exclusion from Windows. In the OBS test, **Window Capture** and **Display Capture** with Windows Graphics Capture (WGC) shared content without the desktop magnification. DXGI captured the magnification on that machine. [Validation](VALIDATION.md) marks which measurements belong to earlier versions.
 
 ## Diagnostics
+
+For scripts, `build\pinch-zoom-host.exe --status-json` prints one JSON object. Schema version 1 includes readiness for the Explorer host, gesture gate and Magnifier, their process IDs, the last Magnifier error and the Windows error opening the bridge. Exit 0 means the host is ready, 3 means it is absent or inactive and 1 means the bridge could not be inspected. This check can run with the mod stopped and does not start Magnifier.
 
 Run from the x64 package folder:
 

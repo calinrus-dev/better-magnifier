@@ -60,6 +60,16 @@ $winFlags = @('-municode') + $links
 $hostExe = Join-Path $buildPath 'pinch-zoom-host.exe'
 $modDll = Join-Path $buildPath 'kde-pinch-zoom.dll'
 Invoke-Compile 'host' ($common + @('-DPINCH_ZOOM_STANDALONE', '-municode', $source, '-o', $hostExe) + $links)
+$healthOutput, $healthExit = & {
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $hostExe --status-json
+    $LASTEXITCODE
+}
+$health = $healthOutput | ConvertFrom-Json
+if ($health.schemaVersion -ne 1 -or $health.hostReady -isnot [bool] -or $health.gateReady -isnot [bool] -or
+    $health.magnifierReady -isnot [bool] -or $health.bridgeError -isnot [ValueType]) { throw 'Invalid host status JSON.' }
+$expectedExit = if ($health.bridgeError -notin 0,2) { 1 } elseif ($health.hostReady) { 0 } else { 3 }
+if ($healthExit -ne $expectedExit) { throw 'Host status JSON disagrees with its exit code.' }
 Invoke-Compile 'mod' ($common + @('-shared', '-Wl,--export-all-symbols', '-DWH_MOD', ('-DWH_MOD_ID=L"' + $id + '"'),
     ('-DWH_MOD_VERSION=L"' + $version + '"'), '-include', (Join-Path $WindhawkPath 'Compiler\include\windhawk_api.h'),
     $source, $library, '-o', $modDll) + $links)

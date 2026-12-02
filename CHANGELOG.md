@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0 — 2026-12-02
+
+- The diagnostic host provides `--status-json` for checking Explorer, the gesture gate and Magnifier independently. A stopped host can be inspected without creating a shared mapping, starting Magnifier or changing the zoom level.
+
 ## 1.8.0 — 2026-12-02
 
 - Disabling Better Magnifier with the installer, or turning off its integrated hiding, returns control to Magnifier Headless when the installer had disabled it. Existing preferences, an absent registry value and manual changes are preserved. Failed updates restore the previous ownership state.

@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         1.8.0
+// @version         1.9.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -1211,16 +1211,19 @@ class Mapping {
         return false;
     }
 public:
-    bool open() {
+    bool open(bool create = true) {
         if (record_) return true;
-        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Record), kMapping);
+        mapping_ = create ? CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Record), kMapping)
+                          : OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, kMapping);
         if (!mapping_) return false;
-        record_ = static_cast<Record*>(MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Record)));
+        record_ = static_cast<Record*>(MapViewOfFile(mapping_, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Record)));
         if (!record_) {
+            const DWORD error = GetLastError();
             CloseHandle(std::exchange(mapping_, nullptr));
+            SetLastError(error);
             return false;
         }
-        wake_ = CreateEventW(nullptr, FALSE, FALSE, kWake); // Native worker polls if the event is unavailable.
+        if (create) wake_ = CreateEventW(nullptr, FALSE, FALSE, kWake); // Native worker polls if the event is unavailable.
         return true;
     }
     HANDLE wakeEvent() const { return wake_; }
@@ -3927,6 +3930,20 @@ public:
 #ifdef PINCH_ZOOM_STANDALONE
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && std::wcscmp(argv[1], L"--status-json") == 0) {
+        bridge::Mapping mapping;
+        const bool opened = mapping.open(false);
+        const DWORD error = opened ? ERROR_SUCCESS : GetLastError();
+        const bool host = mapping.hostAvailable();
+        const auto* state = mapping.get();
+        std::printf("{\"schemaVersion\":1,\"hostReady\":%s,\"gateReady\":%s,\"magnifierReady\":%s,"
+                    "\"shellPid\":%ld,\"magnifierPid\":%ld,\"magnifierError\":%ld,\"bridgeError\":%lu}\n",
+                    host ? "true" : "false", mapping.gateAvailable() ? "true" : "false",
+                    mapping.magnifierAvailable() ? "true" : "false", state ? state->shellPid : 0L,
+                    state ? state->magnifierPid : 0L, state ? state->nativeError : 0L, error);
+        if (!opened && error != ERROR_FILE_NOT_FOUND) return 1;
+        return host ? 0 : 3;
+    }
     pinch::Config config;
     config.observeOnly = true;
     config.debug = true;
@@ -3963,7 +3980,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             seconds = static_cast<unsigned>(parsed);
         } else {
-            std::fputs("Usage: pinch-zoom-host [--diagnose | --run] [--seconds 1..3600] [--smoke-zoom | --status | --reset]\n", stderr);
+            std::fputs("Usage: pinch-zoom-host [--diagnose | --run] [--seconds 1..3600] [--smoke-zoom | --status | --status-json | --reset]\n", stderr);
             return 2;
         }
     }
