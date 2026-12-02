@@ -50,6 +50,10 @@ BOOL WINAPI postThread(DWORD, UINT message, WPARAM w, LPARAM l) {
     return TRUE;
 }
 BOOL WINAPI cursorPosition(LPPOINT point) { *point = {}; return TRUE; }
+BOOL WINAPI browserFocus(DWORD, GUITHREADINFO* info) {
+    info->hwndFocus = reinterpret_cast<HWND>(321); // Web controls may expose their caret only through UI Automation.
+    return TRUE;
+}
 LRESULT WINAPI next(HHOOK, int, WPARAM, LPARAM) { ++passed; return kPassed; }
 }
 
@@ -64,6 +68,7 @@ struct InputBrokerTestAccess {
         MouseInputBroker::apiPost = post;
         MouseInputBroker::apiPostThread = postThread;
         MouseInputBroker::apiCursor = cursorPosition;
+        MouseInputBroker::apiGuiInfo = browserFocus;
         MouseInputBroker::apiNext = next;
         MouseInputBroker::apiSetTimer = setTimer;
         MouseInputBroker::apiKillTimer = killTimer;
@@ -147,6 +152,23 @@ int wmain() {
         if (!valid) { std::cerr << "FAIL " << label << '\n'; std::exit(1); }
         ++checks;
     };
+    {
+        BrokerFixture f;
+        f.record.nativeLevel = 20000; f.record.nativeCaps |= compatibility::NativePointerGuard;
+        require(f.key('A', true) == kPassed && f.record.typingAt > 0 && f.record.typingWindow == 321 &&
+                sends.empty() && posts.empty(), "typing passes through and marks only its current focused control");
+        f.key('A', false);
+        f.mouse(WM_MOUSEMOVE);
+        require(f.record.typingAt > 0, "stationary pointer messages keep an ongoing typing burst");
+        runtime::InputBrokerTestAccess::mouse(WM_MOUSEMOVE, 0, false, HC_ACTION, 100, {4,0});
+        require(!f.record.typingAt, "real pointer movement immediately releases typing protection");
+        f.key('A', true, true);
+        require(!f.record.typingAt, "synthetic input does not arm a typing burst");
+        f.key(VK_LCONTROL, true); f.key('C', true);
+        require(!f.record.typingAt, "an application keyboard shortcut does not arm typing protection");
+        f.key('C', false); f.key(VK_LCONTROL, false); f.key('Z',true); f.key(VK_TAB,true);
+        require(!f.record.typingAt, "tab navigation returns tracking to Windows immediately");
+    }
     {
         BrokerFixture f; f.config.mouseControls = false; f.configure();
         f.broker.setPlainWheel(true);

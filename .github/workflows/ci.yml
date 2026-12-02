@@ -58,5 +58,4 @@ jobs:
             LICENSE
             THIRD_PARTY.md
             licenses/
-            docs/REFERENCE.md
-            docs/VALIDATION.md
+            docs/

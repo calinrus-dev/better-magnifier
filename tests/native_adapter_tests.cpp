@@ -607,6 +607,22 @@ int wmain() {
         lastFloat = 1;
     };
     prepareCold();
+    state.controlEnabled = 0; state.windowsControlsOnly = 1; state.keyboardStep = 25;
+    state.nativeCaps = compatibility::NativeCore | compatibility::NativeKeyboardObserver;
+    require(magnifier::readOption(reinterpret_cast<void*>(0x1000), 20) == 100,
+            "Windows-only mode returns the native keyboard increment even if a custom value was cached");
+    auto* passRenderer = reinterpret_cast<void*>(0x2000);
+    magnifier::nativeSelf.store(passRenderer);
+    magnifier::acceptManagedTarget(bridge::InputSource::Reset, 1);
+    state.startAtNormal = 1;
+    magnifier::change(passRenderer, 2.35f, nullptr);
+    require(directWrites == 1 && std::abs(lastFloat - 2.35) < 0.00001 && !persistedWrites && state.nativeLevel == 23500,
+            "a stale reset lease or old startup flag cannot block or normalize a native zoom change");
+    state.pendingCommand = 3;
+    magnifier::messages(nullptr, magnifier::updateMessage, 0, 0);
+    require(directWrites == 1 && !uiCalls && !state.pendingCommand,
+            "an already posted managed reset cannot change the native view after handoff");
+    prepareCold();
     magnifier::useAuthoritativeUiLevel = true;
     state.enabled = 1; state.down = 1; state.phase = static_cast<LONG>(pinch::Phase::Pinch);
     state.heartbeat = static_cast<LONG64>(GetTickCount64());
@@ -1232,6 +1248,22 @@ int wmain() {
         require(magnifier::nativeUi.load() == reinterpret_cast<void*>(0x6789),
                 "verified s_WindowProc recovers UI pointer via GWLP_USERDATA");
 
+        prepareCold();
+        const auto uiOnly = compatibility::nativePlan(0xFFF & ~compatibility::symbol(4) & ~compatibility::symbol(11));
+        state.nativeCaps = uiOnly.capabilities;
+        magnifier::useAuthoritativeUiLevel = false;
+        magnifier::nativeUi.store(nullptr);
+        monitorScale = 1.75;
+        magnifier::uiWindowProc(nullptr, WM_NULL, 0, 0);
+        require(state.magnifierReady && !magnifier::nativeSelf.load() && state.nativeLevel == 17500 &&
+                (state.nativeCaps & compatibility::NativeUiLevel) && !directWrites && !uiCalls,
+                "verified UI-only recovery adopts per-monitor zoom without a renderer pointer or changing the view");
+        currentMode = 3;
+        magnifier::uiWindowProc(nullptr, WM_NULL, 0, 0);
+        require(!state.magnifierReady && !directWrites && !uiCalls,
+                "UI-only recovery still declines control of lens mode");
+        currentMode = 2;
+
         // 5. validOptionsKeeper fails closed when OptionsKeeper returns out-of-range ABI garbage.
         magnifier::getOption = [](void*, int name) -> long {
             return name == 4 ? 99 : name == 14 ? 100 : 100;
@@ -1295,6 +1327,33 @@ int wmain() {
         magnifier::readMonitorTransform = origReadMonitor;
         magnifier::originalSavePerMonitor = origSavePerMonitor;
         magnifier::useAuthoritativeUiLevel = false;
+    }
+    {
+        magnifier::mapping.useTestRecord(&state);
+        state.controlEnabled = 1; state.windowsControlsOnly = 0; state.nativeLevel = 20000;
+        state.down = 0; state.phase = 0; state.heartbeat = GetTickCount64();
+        state.typingWindow = 321; state.typingAt = state.heartbeat;
+        magnifier::stopping.store(false); magnifier::protectTypingPointer.store(true);
+        magnifier::applyingPinch = false; magnifier::nativeCommandDepth = 0;
+        magnifier::originalMoveMouse = cursorWarp; magnifier::originalClipCursor = clipBackend;
+        magnifier::typingGuiInfo = [](DWORD, GUITHREADINFO* info) -> BOOL {
+            info->hwndFocus = reinterpret_cast<HWND>(321); return TRUE;
+        };
+        magnifier::typingPointer = [](POINT* point) -> BOOL { *point = {50,50}; return TRUE; };
+        const int before = cursorWarps, beforeLimits = clipLimits, beforeRelease = clipReleases;
+        const RECT excludes{0,0,20,20}, includes{0,0,100,100};
+        magnifier::moveMouse(nullptr, {10,10});
+        magnifier::clipCursor(&excludes); magnifier::clipCursor(&includes);
+        require(cursorWarps == before && clipReleases == beforeRelease+1 && clipLimits == beforeLimits+1,
+                "typing protects a stationary pointer from synthetic warps and clipping that would displace it");
+        state.typingWindow = 654; magnifier::moveMouse(nullptr, {10,10});
+        require(cursorWarps == before+1, "focus changing to another control immediately releases the pointer");
+        state.typingWindow = 321; state.typingAt -= 751; magnifier::moveMouse(nullptr, {10,10});
+        require(cursorWarps == before+2, "a completed typing burst expires without a timer");
+        state.typingAt = GetTickCount64(); state.windowsControlsOnly = 1; magnifier::moveMouse(nullptr, {10,10});
+        require(cursorWarps == before+3, "Windows-only mode passes an outstanding typing warp through");
+        state.windowsControlsOnly = 0; magnifier::protectTypingPointer.store(false); magnifier::moveMouse(nullptr, {10,10});
+        require(cursorWarps == before+4, "the Windhawk typing preference restores Windows pointer behavior");
     }
     std::cout << checks << " native adapter checks passed; fake backend; desktop unchanged\n";
 }

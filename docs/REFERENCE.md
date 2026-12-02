@@ -1,6 +1,6 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v3.0.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v4.0.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
@@ -26,6 +26,8 @@ Windhawk loads the mod into Explorer and Magnifier at sign-in; secondary Explore
 ### Windows quick menu
 
 Press **Win + Alt + M** to open the native menu. When another application owns that shortcut, the mod tries **Win + Ctrl + Alt + M**. Run `build\pinch-zoom-host.exe --status-json` to see the registered combination in `menuShortcut`. If both are occupied, `build\pinch-zoom-host.exe --menu` still opens it. Use the arrow keys to navigate, Enter to choose and Esc to dismiss.
+
+Open **Compatibility** (**Compatibilidad** in Spanish) with Magnifier running in full-screen view. It shows whether the zoom engine is connected, whether Explorer's three-finger gesture filter is available and whether Magnifier can protect the pointer during a pinch. These indicators describe the current session. A compatible touchpad and enabled input settings are also required to use three-finger zoom.
 
 The menu can enable the mouse or touchpad independently, permit or suppress Magnifier's read-from-pointer feature, change the keyboard zoom step and choose a border color or switch the border off. A choice is saved for the current Windows user. Resetting the menu preferences restores Windhawk's settings. Windows keeps ownership of the main keyboard and numeric keypad zoom shortcuts.
 
@@ -64,25 +66,54 @@ Names match the mod's **Settings** tab.
 - **Disable Magnifier click-to-read and its reading cursor** prevents Magnifier reading via **Ctrl + Alt + left click** on supported builds. If reading was already active, exit it or reopen Magnifier. Narrator and other reading shortcuts are unaffected.
 - **Native Windows Magnifier integration** combines pinch, continuous wheel and shortcuts. Turn it off to use the standard Magnifier controls.
 
+## Writing and focus tracking
+
+With mouse controls active and pointer protection available, physical typing briefly protects the stationary mouse from Magnifier's own pointer repositioning. The existing input broker records only the last typing time and focused window handle for this decision. It does not record characters. Switching controls, moving the mouse, using a command shortcut, or ending a typing burst releases protection. Windows still decides when to pan to the text cursor. To restore standard pointer behavior even while typing, enable **Allow Magnifier to reposition the mouse while typing** in Windhawk.
+
+To compare the same document using the native controls, open **Compatibility → Use Windows controls only** in the quick menu. This hands the active zoom level to Windows. Use the same menu to resume Better Magnifier at the current level.
+
+1. Press **Win + Ctrl + M** to open Windows Magnifier settings. Select **Full screen** under **View**.
+2. Under **Have Magnifier follow my**, select **Text cursor**. Under **Keep the text cursor**, choose **Within the edges of the screen**. Windows then pans as the insertion point approaches the edge of the view.
+3. If you also use the mouse to pan, keep **Mouse pointer** selected and choose **Within the edges of the screen** for the pointer. **Keyboard focus** follows the active control as you navigate, for example when you press Tab. **Narrator cursor** follows Narrator while it reads. Choose the sources you use. [Microsoft’s guide to Magnifier views](https://support.microsoft.com/en-us/accessibility/windows/magnifier/chapter-2-choosing-view)
+
+Flicker or unexpected movement while typing is under investigation. To narrow down a report, use a blank document at the zoom level where it happens. Note whether the whole view moves, only the insertion point blinks, or the zoom level changes. Compare typing with the mouse stationary to typing immediately after a pinch. If you try different Windows tracking settings, change one option at a time and record the result. [Report an issue](https://github.com/calinrus-dev/better-magnifier/issues/new?template=bug-report.md)
+
 ## View and capture
-
-For writing in full-screen Magnifier, enable **Text cursor** in Windows Magnifier settings and choose **Within the edges of the screen** for the text cursor. With mouse tracking enabled, choosing the same edge behavior for the mouse pointer lets you move it intentionally while typing. The mod leaves those Windows preferences under your control. [Microsoft's guide to Magnifier views](https://support.microsoft.com/en-us/accessibility/windows/magnifier/chapter-2-choosing-view)
-
-**Settings → Accessibility → Magnifier** controls tracking of the mouse pointer, keyboard focus, text cursor and Narrator. With the pointer kept **within the edges of the screen**, the view pans when the pointer nears an edge. With it **centered on the screen**, the view pans continuously as the pointer moves.
 
 The DirectComposition border compensates each monitor's zoom to keep a target thickness of five physical pixels on all four sides. It requests capture exclusion from Windows. In the OBS test, **Window Capture** and **Display Capture** with Windows Graphics Capture (WGC) shared content without the desktop magnification. DXGI captured the magnification on that machine. [Validation](VALIDATION.md) marks which measurements belong to earlier versions.
 
 ## Diagnostics
 
-For scripts, `build\pinch-zoom-host.exe --status-json` prints one JSON object. Schema version 1 includes readiness for the Explorer host, gesture gate and Magnifier, their process IDs, the last Magnifier error and the Windows error opening the bridge. Exit 0 means the host is ready, 3 means it is absent or inactive and 1 means the bridge could not be inspected. This check can run with the mod stopped and does not start Magnifier.
+For an intermittent jump while writing, open a blank document, zoom in, and run `build\native-performance.exe --observe-writing` from the extracted x64 package. Return to the document and type for 20 seconds. The command counts viewport excursions of at least 16 source pixels that return to within 4 pixels of their starting point in 1.5 seconds, while the foreground window, monitor, zoom and mouse position stay the same. It reports aggregate counts without reading keystrokes or text. Check `magnifiedSamples` and `win32CaretSamples` before interpreting a zero. Some editors expose their caret through UI Automation only. A recorded excursion identifies movement, not the component that caused it.
 
-Run from the x64 package folder:
+Developers can run `build\native-performance.exe --typing-live` to exercise a separate Win32 text field with directed keyboard messages and sample its caret, pointer and viewport. This visible test requires the mod and full-screen Magnifier. It preserves an existing zoom of at least 150% and otherwise requests a temporary zoom level. If another input takes control, it stops without overwriting the new level.
+
+Use `build\native-performance.exe --typing-manual` to type with a physical keyboard in the same test field for 20 seconds. The summary includes the observed text-length changes, caret events and pointer protection counters. The text is discarded when the window closes.
+
+From the extracted package, run the following command to inspect the active session. It also works with the mod stopped.
+
+```powershell
+.\build\pinch-zoom-host.exe --status-json
+```
+
+`hostReady`, `gateReady` and `magnifierReady` report the current state of Explorer, the shell gesture filter and Magnifier. Exit 0 means the host is ready, 3 means it is absent or inactive and 1 means the bridge could not be inspected. For a useful snapshot, open Magnifier, select full-screen view and run the command again.
+
+The `compatibility` object in schema version 1 describes the native integrations available in the running session.
+
+| Field | How to read it |
+|---|---|
+| `nativeResolver`, `shellResolver` | `profile` means a bundled profile matched, `symbols` means symbols were used, and `none` means no resolver is reported for that component. |
+| `nativeError`, `shellError` | Diagnostic codes from the Magnifier and shell resolvers. Include the values alongside the readiness flags when reporting a problem. |
+| `threeFingerGate` | The shell gesture filter is ready and supports classifying a three-finger swipe. |
+| `pinchPointerGuard` | The native Magnifier component is ready and can suppress its own pointer adjustments during a pinch. |
+
+For the numeric zoom level and additional counters, run the human-readable status command.
 
 ```powershell
 .\build\pinch-zoom-host.exe --status
 ```
 
-Check for **Native gate: READY** and **Windows Magnifier: READY**. `actualZoom` is the level reported by Magnifier (or the active monitor on per-monitor builds). `--reset` requests 100 %. Resolution values `1` and `2` mean verified local profile and symbol resolution, respectively.
+Look for **Native gate: READY** and **Windows Magnifier: READY**. The `actualZoom` field uses the available full-screen or per-monitor reader. A reader can be unavailable on some Windows builds. Use `--reset` to request 100%.
 
 To inspect HID reports and count gestures for 30 seconds, run `.\build\pinch-zoom-host.exe --diagnose --seconds 30` with the Windhawk host disabled. Diagnostics count reports without storing finger coordinates.
 
@@ -104,13 +135,17 @@ These measurements cover different parts of the input path. Measuring physical m
 
 ## Compatibility across Windows updates
 
-The HID reader and gesture filter run in the desktop shell Explorer process. The Magnify component talks to that controller to apply targets to full-screen Magnifier. Native zoom integration supports Windows 10 (2004+, build `19041+`) and all Windows 11 x64 releases without pinning to a specific Windows build number. Pinch requires a Precision Touchpad with HID contacts. Lens and docked modes and the UAC secure desktop are out of scope. See [validation](VALIDATION.md) for pending combinations such as mixed DPI and different monitors.
+The packaged DLL targets x64 Windows. The resolver can try Windows 10 build 19041 and later, including Windows 11. Actual support depends on the Explorer and Magnifier binaries installed by Windows Update. The mod's three-finger input needs a Precision Touchpad that reports individual HID contacts. The native zoom integration uses full-screen Magnifier on the signed-in desktop. Windows handles lens and docked views and the UAC secure desktop. The validation log identifies the builds and hardware exercised in each release. [Tested configurations](VALIDATION.md)
 
 Each bundled fast-path profile verifies the CodeView GUID and age, size, PE timestamp and target sections. When no bundled profile matches, exact MSVC x64 symbols are resolved through Windhawk's cache and Microsoft public PDBs—including 4- and 5-argument `StartSwipe` variants, click-to-read hooks, and per-monitor registry-save guards—before validating section permissions, `GWLP_USERDATA` window-procedure prologues, and runtime `OptionsKeeper` ranges.
 
 For the active-monitor border and per-monitor zoom detection, `GetMagnificationDesktopMonitorMagnification` is discovered dynamically from `user32.dll` and live-probed instead of relying on hardcoded offsets. When Magnifier engages per-monitor zoom (whether via a known profile, `FullscreenMagnifier::IsPerMonitorZoomEngaged`, or live monitor-transform detection on first zoom), Better Magnifier automatically promotes to authoritative UI-level mode, applies active-monitor steps through `HandleSetZoomLevel` without per-frame registry writes, and keeps `Win + +/-` and Task View on native Windows handling.
 
-If Windows changes an optional function, the engine keeps every feature whose function group is still complete. For example, without verified pointer protection, native tracking is used. Without the shell filter, the touchpad keeps its normal gestures and keyboard and wheel can still zoom if the engine is available. Without the core, the visible Magnifier and its standard shortcuts are used.
+| What the quick menu reports | What you can use |
+|---|---|
+| Zoom engine inactive | Open Magnifier with **Win + plus** and select full screen with **Ctrl + Alt + F**. If the component stays inactive, Windows’ own Magnifier shortcuts remain available. |
+| Windows handles three-finger gestures | The system keeps its own gestures. The keyboard and wheel can still zoom when their required components are available. |
+| Windows handles pointer tracking | Windows controls pointer movement during a pinch. Other available zoom features continue to work. |
 
 Cold start keeps one wheel notch for up to 1.5 seconds, or a first pinch increase of up to 3 % while all three fingers stay down. Lock, sleep and disconnect invalidate pending input. Diagnostics show engine capabilities and state.
 

@@ -1,54 +1,49 @@
 # Better Magnifier
 
-Continuous desktop zoom for Windows 10 and 11 x64 on top of the native Magnifier. Windhawk mod inspired by KWin: three-finger pinch, mouse wheel or keyboard.
+Control Windows’ full-screen Magnifier with a three-finger pinch, the mouse wheel or the keyboard. Better Magnifier is a Windhawk mod for x64 Windows. Windows renders the desktop and tracks the pointer and text cursor.
 
-[**Download 3.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v3.0.0) · [Settings & diagnostics](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
+[**Download 4.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v4.0.0) · [Guía en español](docs/GUIA-ES.md) · [Settings & diagnostics](docs/REFERENCE.md) · [Tested configurations](docs/VALIDATION.md)
 
 [![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml)
 
-> **Scope:** Supports Windows 10 (2004+, build `19041+`) and Windows 11 x64 with Windhawk 1.7.3 and full-screen Magnifier. Resolves exact symbols through Windhawk's cache and Microsoft PDBs, with bundled fast-path profiles for verified images. Pinch requires a Precision Touchpad with HID contacts. [Compatibility across Windows updates](docs/REFERENCE.md#compatibility-across-windows-updates).
+## Install and start
 
-## Features
+Install Windhawk on x64 Windows. The project builds with Windhawk 1.7.3. Three-finger zoom also needs a Precision Touchpad that reports individual contacts. Feature availability depends on the Explorer and Magnifier versions on your machine. [Compatibility details](docs/REFERENCE.md#compatibility-across-windows-updates)
 
-- **Input:** three-finger pinch, mouse wheel, `Win + +/-` (including numpad); pointer tracking stays in Windows Magnifier.
-- **Mouse zoom mode:** toggled by a left + right click chord (configurable); 5 px click-through border (red, blue, yellow or hidden), excluded from screen capture.
-- **Global scale:** preserved across window switches; two- and four-finger gestures untouched.
-- **Modular:** enable zoom core, touchpad and mouse controls independently in Windhawk **Settings**.
+1. Download and extract the [Windows x64 package](https://github.com/calinrus-dev/better-magnifier/releases/download/v4.0.0/better-magnifier-4.0.0-windows-x64.zip). [Release checksums](https://github.com/calinrus-dev/better-magnifier/releases/download/v4.0.0/SHA256SUMS.txt)
+2. Open PowerShell as administrator in the extracted folder and install the mod.
 
-## Install
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1
+   ```
 
-**From Windhawk.** Download [better-magnifier.wh.cpp](https://github.com/calinrus-dev/better-magnifier/releases/download/v3.0.0/better-magnifier.wh.cpp), choose **Create a New Mod**, replace the template and compile. Upgrading an older install edits the existing mod in place; the Windhawk mod ID (`local@kde-pinch-zoom`) is kept for upgrade compatibility.
+3. Press **Win + plus** to open Magnifier, then **Ctrl + Alt + F** to select full-screen view. Spread three fingers to zoom in and bring them together to zoom out. Pinching back to 100% exits mouse zoom mode.
+4. Open **Win + Alt + M** and choose **Compatibility** to see which components are available. If Windows has assigned that shortcut to another app, try **Win + Ctrl + Alt + M**. From the package folder, `.\build\pinch-zoom-host.exe --menu` also opens the menu.
 
-**Prebuilt x64 package.** Extract [better-magnifier-3.0.0-windows-x64.zip](https://github.com/calinrus-dev/better-magnifier/releases/download/v3.0.0/better-magnifier-3.0.0-windows-x64.zip) ([SHA256SUMS.txt](https://github.com/calinrus-dev/better-magnifier/releases/download/v3.0.0/SHA256SUMS.txt)) and run from an elevated PowerShell:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1
-```
-
-Preserves existing settings, accepts component/border flags, and rolls back if Windhawk is still unloading the previous DLL. See [local install and update](docs/REFERENCE.md#local-install-and-update).
-
-To check the installed version and files, run the following command from the extracted x64 package. Add `-RequireRunning` with Magnifier open to check the running components as well.
+The installer preserves existing settings. To verify the installed version, source and DLL, run the command below in the extracted folder. With Magnifier open, add `-RequireRunning` to check the loaded Explorer DLL and the active components. [Installation options](docs/REFERENCE.md#local-install-and-update)
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-install.ps1
 ```
 
+**Install from source in Windhawk.** On a first install, choose **Create a New Mod**, replace the template with the release source, compile and enable the mod. On an upgrade, edit your existing local mod to keep its ID and settings. [Download the Windhawk source](https://github.com/calinrus-dev/better-magnifier/releases/download/v4.0.0/better-magnifier.wh.cpp)
+
 ## Controls
 
-Open the Windows quick menu with **Win + Alt + M**. If that shortcut is taken, Better Magnifier tries **Win + Ctrl + Alt + M**. The x64 diagnostic host can also open it with `build\pinch-zoom-host.exe --menu`. The menu offers zoom commands, input preferences, point reading, the zoom border and Windows Magnifier settings.
+The quick menu offers zoom commands, mouse and touchpad preferences, click-to-read, border colors and Windows Magnifier settings. Your choices apply to your Windows account.
 
 | Input | Action |
 |---|---|
-| Three-finger pinch | Zoom in/out continuously; returning to 100 % exits zoom mode |
+| Three-finger pinch | Change the zoom as you spread or close three fingers |
 | Left + right click | Toggle mouse zoom mode at current scale |
-| Main wheel / `Win + wheel` | Zoom while mode is on; at 100 % mode stays armed |
+| Main wheel / `Win + wheel` | The wheel zooms in mouse zoom mode. The Win modifier also works outside that mode with the default profile. |
 | Wheel click | Reset to 100 % and turn mode off |
 | Side wheel | Vertical scroll while mode is on |
-| `Win + +` / `Win + -` | Native step on tap; accelerated hold on classic Magnifier builds |
+| `Win + plus` / `Win + minus` | Zoom by a native step. Holding accelerates on compatible classic Magnifier builds. |
 | `Ctrl + Alt + Shift + F9` / `F10` | Pause/resume mod · Reset to 100 % |
 | `Win + Esc` | Close Magnifier |
 
-A horizontal three-finger swipe can switch windows directly. Tracking options live in **Settings → Accessibility → Magnifier**. In OBS, **Window Capture** shares an app at normal scale; for monitors see [results by capture method](docs/REFERENCE.md#view-and-capture).
+A horizontal three-finger swipe can switch windows directly. Two-finger app gestures and four-finger Windows gestures keep their usual actions. For text editing, open Windows Magnifier settings with **Win + Ctrl + M**. [Writing and focus tracking](docs/REFERENCE.md#writing-and-focus-tracking) · [Capture results](docs/REFERENCE.md#view-and-capture)
 
 ## Development
 

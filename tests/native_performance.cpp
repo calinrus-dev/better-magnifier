@@ -4,6 +4,9 @@
 #include "../mods/kde-pinch-zoom.wh.cpp"
 #undef wmain
 #include <charconv>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
 #include <iomanip>
 #include <iostream>
 #include <numeric>
@@ -349,14 +352,23 @@ int live(LONGLONG frequency) {
     std::cout << "}\n";
     return run.interrupted ? 4 : result != Transfer::Applied || !restored ? 1 : 0;
 }
+#include "typing_viewport.hpp"
+#include "writing_observer.hpp"
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && std::wstring_view(argv[1]) == L"--observe-writing") return writing_observer::run();
     if (argc == 2 && std::wstring_view(argv[1]) == L"--probe") return host_probe::run();
     LARGE_INTEGER frequency{};
     if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) return 1;
     std::cout << std::setprecision(17);
-    if (argc == 2 && std::wstring_view(argv[1]) == L"--self-test") return testLiveGuards();
+    if (argc == 2 || argc == 3) {
+        const std::wstring_view mode(argv[1]);
+        if (mode == L"--typing-live" || mode == L"--typing-manual")
+            return typing_fixture::run(argc == 3 ? argv[2] : nullptr, frequency.QuadPart, mode == L"--typing-manual");
+    }
+    if (argc == 2 && std::wstring_view(argv[1]) == L"--self-test")
+        return writing_observer::selfTest() ? testLiveGuards() : 1;
     if (argc == 2 && std::wstring_view(argv[1]) == L"--live") return live(frequency.QuadPart);
     if (argc >= 2 && std::wstring_view(argv[1]) == L"--offline") {
         unsigned seed = 20261202;
@@ -372,6 +384,6 @@ int wmain(int argc, wchar_t** argv) {
         }
         return offline(seed, raw, frequency.QuadPart);
     }
-    std::cerr << "Usage: native-performance --offline [--raw] [--seed N] | --probe | --live (changes the desktop zoom)\n";
+    std::cerr << "Usage: native-performance --offline [--raw] [--seed N] | --probe | --observe-writing | --live | --typing-live [new-trace.csv] | --typing-manual [new-trace.csv] (live typing modes can change desktop zoom)\n";
     return 2;
 }

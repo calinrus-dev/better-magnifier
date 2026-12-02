@@ -2,6 +2,18 @@
 
 Review date: 2 December 2026.
 
+## 4.0 compatibility and writing
+
+The compatibility tests remove individual Magnifier and Explorer symbols from the resolver input. With a verified Magnifier UI window procedure and no renderer window procedure or bootstrap callback, the adapter can recover an existing full-screen UI. An adapter test recovers a 175% level without writing to the renderer and rejects the same operation in lens mode. Without a complete three-finger swipe group, Explorer can still observe Task View while Windows receives the original gestures. The generic private-symbol route is limited to the supported NT major family.
+
+The writing fixture uses a real Win32 EDIT window, directed key messages and the resulting native caret events. On the installed 3.0 baseline at 200%, 216 characters produced 216 caret location events and zero keyboard-focus changes while typing. The pointer and the measured viewport were stationary. The caret was outside the measured viewport for 2.062 seconds with Windows keyboard-focus tracking on and 2.064 seconds with it off. Both runs restored the original zoom. This test reproduced the caret leaving view. It did not reproduce the brief return jump reported during physical typing. The settings comparison did not support changing the user's keyboard-focus preference.
+
+The same editor produced a stationary viewport with Windows' separate-per-display and shared zoom modes. Both were checked using the measured global and per-display transforms. Starting at 200% through the native keyboard-command path also left the measured viewport stationary. The original system settings and scale were restored after these experiments.
+
+Broker and adapter regressions exercise physical typing with a simulated focus handle, the absence of a Win32 caret in a web editor, stationary mouse messages, real mouse movement, application shortcuts, Tab navigation, focus changes, stale input and native-only mode. They also verify that only clipping requests that would displace a protected pointer are released. Directed messages in the editor fixture do not go through the global low-level input broker.
+
+The Windows x64 build passed 1,221 C++ checks plus PowerShell installer and file verification tests. The installed 4.0 DLL matched the manifest, all 32 previous Windhawk preferences matched, and the engine, shell gesture filter and pointer protection were available. The Compatibility submenu and its Windows-only action were present on the live Spanish desktop. In the 4.0 directed fixture, the caret again generated 216 events, the viewport stayed stationary, and the caret was outside it for 1.44 seconds. The fixture restored its original 100% zoom. This run registered no physical typing markers.
+
 ## 3.0.0 input, viewport and performance audit
 
 The pinch regression moves all three contacts together by 12 mm horizontally and 6 mm vertically while their separation fluctuates by ±0.06 mm. Over 480 reports at 125 Hz, 2.0 generated 480 zoom targets and oscillated by 2.48 percentage points. The 3.0 recognizer emitted zero additional targets and maintained the pinch state until lift. Slow 0.02 mm steps accumulate. An intentional 0.18 mm reversal is accepted on its first report.

@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         3.0.0
+// @version         4.0.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -132,6 +132,9 @@ https://github.com/calinrus-dev/better-magnifier
 - keepPointerStable: true
   $name: Keep the pointer stationary during a pinch
   $description: Keeps the pointer stable while pinching, including slow movements. Real mouse movement and native keyboard zoom remain available.
+- allowTypingPointerWarps: false
+  $name: Allow Magnifier to reposition the mouse while typing
+  $description: By default ordinary typing in the focused control briefly protects a stationary mouse pointer. Select this to use Windows pointer behavior throughout.
 - suppressStartupFeedback: true
   $name: Suppress Magnifier startup feedback cursor
   $description: Keeps Windows from showing its blue startup indicator when this mod opens Magnifier. Other apps are unaffected.
@@ -174,7 +177,7 @@ namespace quick_menu {
 enum class Command : unsigned {
     ZoomIn = 1, ZoomOut, ZoomReset, ToggleMouse, ToggleTouchpad, ToggleReading,
     BorderOff, BorderRed, BorderBlue, BorderYellow, KeyboardSystem, Keyboard10,
-    Keyboard25, Keyboard50, WindowsSettings, ResetPreferences
+    Keyboard25, Keyboard50, WindowsSettings, ResetPreferences, ToggleWindowsControls
 };
 }
 
@@ -746,6 +749,9 @@ public:
         } else if (wasWin && down) keyboardUsed_ = true;
     }
     bool winDown() const { return held(leftWin) || held(rightWin); }
+    bool commandModifierDown() const {
+        return winDown() || held(0x11) || held(0x12) || held(0xa2) || held(0xa3) || held(0xa4) || held(0xa5);
+    }
     bool winOnly() const { return winDown() && !otherHeld(); }
     bool idle() const { return !winDown() && !otherHeld(); }
     bool mouseUnmodified() const {
@@ -827,7 +833,7 @@ public:
 }  // namespace pinch
 
 namespace menu_settings {
-enum class Field { Mouse, Touchpad, DisableReading, Border, KeyboardStep };
+enum class Field { Mouse, Touchpad, DisableReading, Border, KeyboardStep, KeyboardInterop };
 
 template<typename Store>
 void apply(pinch::Config& config, const Store& store) {
@@ -838,6 +844,7 @@ void apply(pinch::Config& config, const Store& store) {
     applyToggle(Field::Mouse, config.mouseControls);
     applyToggle(Field::Touchpad, config.touchpadControls);
     applyToggle(Field::DisableReading, config.disableReading);
+    applyToggle(Field::KeyboardInterop, config.keyboardInterop);
     const int border = store.read(Field::Border);
     if (border >= 0 && border <= 3) config.menuBorder = border;
     const int step = store.read(Field::KeyboardStep);
@@ -851,6 +858,7 @@ bool save(quick_menu::Command command, const pinch::Config& current, Store& stor
         case ToggleMouse: return store.write(Field::Mouse, !current.mouseControls);
         case ToggleTouchpad: return store.write(Field::Touchpad, !current.touchpadControls);
         case ToggleReading: return store.write(Field::DisableReading, !current.disableReading);
+        case ToggleWindowsControls: return store.write(Field::KeyboardInterop, !current.keyboardInterop);
         case BorderOff: return store.write(Field::Border, 0);
         case BorderRed: return store.write(Field::Border, 1);
         case BorderBlue: return store.write(Field::Border, 2);
@@ -872,7 +880,7 @@ enum NativeCapability : std::uint32_t {
     NativeCore = 1, NativeKeyboardObserver = 2, NativeWheel = 4,
     NativeViewportRestore = 8, NativeBootstrapRun = 16,
     NativeBootstrapWindows = 32, NativeHideUi = 64, NativePointerGuard = 128,
-    NativeUiLevel = 256
+    NativeUiLevel = 256, NativeBootstrapUiOnly = 512
 };
 enum GateCapability : std::uint32_t {
     GateSwipe = 1, GateVisibility = 2, GateDesktop = 4
@@ -886,11 +894,13 @@ constexpr Plan nativePlan(std::uint32_t found) {
     constexpr auto required = symbol(0) | symbol(1) | symbol(2) |
                               symbol(3) | symbol(5);
     constexpr auto windows = symbol(10) | symbol(11);
-    if ((found & required) != required ||
-        (!(found & symbol(4)) && (found & windows) != windows)) return {};
+    // Either Run or a verified UI window can establish the real UI owner.
+    // The full-screen window is only needed for eager renderer recovery.
+    if ((found & required) != required || !(found & (symbol(4) | symbol(10)))) return {};
     std::uint32_t capabilities = NativeCore | NativeHideUi;
     if (found & symbol(4)) capabilities |= NativeBootstrapRun;
     if ((found & windows) == windows) capabilities |= NativeBootstrapWindows;
+    else if (found & symbol(10)) capabilities |= NativeBootstrapUiOnly;
     if (found & symbol(6)) capabilities |= NativeKeyboardObserver;
     if (found & symbol(8)) capabilities |= NativeViewportRestore;
     if (found & symbol(9)) capabilities |= NativeWheel;
@@ -898,16 +908,19 @@ constexpr Plan nativePlan(std::uint32_t found) {
     return {capabilities, true};
 }
 constexpr Plan gatePlan(std::uint32_t found, bool desktop) {
-    constexpr auto required = symbol(0) | symbol(1) | symbol(2) | symbol(3);
+    constexpr auto swipe = symbol(0) | symbol(1) | symbol(2) | symbol(3);
     constexpr auto visibility = symbol(4) | symbol(5);
-    if ((found & required) != required) return {};
-    std::uint32_t capabilities = GateSwipe;
+    std::uint32_t capabilities = 0;
+    if ((found & swipe) == swipe) capabilities |= GateSwipe;
     if ((found & visibility) == visibility) capabilities |= GateVisibility;
+    if (!capabilities) return {};
     if (desktop) capabilities |= GateDesktop;
     return {capabilities, true};
 }
 constexpr bool symbolAbiVerifiedOn(std::uint32_t build, std::uint32_t major = 10) {
-    return major >= 10 && build >= 19041;
+    // Both Windows 10 and Windows 11 identify as NT 10. A future NT major
+    // needs its own ABI review before the generic symbol route can run.
+    return major == 10 && build >= 19041;
 }
 constexpr bool nativeDeclined(std::uint32_t capabilities, long reason) {
     return reason != 0 && !(capabilities & NativeCore);
@@ -953,7 +966,7 @@ constexpr bool overviewAllowed(std::uint32_t native, std::uint32_t gate) {
 namespace menu_settings {
 struct UserStore {
     static constexpr wchar_t path[] = L"Software\\BetterMagnifier\\QuickMenu";
-    static constexpr const wchar_t* names[] = {L"MouseControls", L"TouchpadControls", L"DisableReading", L"Border", L"KeyboardStep"};
+    static constexpr const wchar_t* names[] = {L"MouseControls", L"TouchpadControls", L"DisableReading", L"Border", L"KeyboardStep", L"KeyboardInterop"};
 
     int read(Field field) const {
         DWORD value = 0, bytes = sizeof(value);
@@ -1155,8 +1168,8 @@ enum class InputSource : LONG { None = 0, Pinch = 1, Wheel = 2, Keyboard = 3, Re
 inline bool pinchSource(InputSource source) { return source == InputSource::Pinch || source == InputSource::PinchWheel; }
 inline bool wheelSource(InputSource source) { return source == InputSource::Wheel || source == InputSource::PinchWheel; }
 inline volatile LONG* desktopRaised = nullptr;
-constexpr wchar_t kMapping[] = L"Local\\KdePinchZoom.NativeGate.v18";
-constexpr wchar_t kWake[] = L"Local\\KdePinchZoom.NativeWake.v18";
+constexpr wchar_t kMapping[] = L"Local\\KdePinchZoom.NativeGate.v19";
+constexpr wchar_t kWake[] = L"Local\\KdePinchZoom.NativeWake.v19";
 struct alignas(8) Record {
     volatile LONG phase;
     volatile LONG down;
@@ -1233,8 +1246,12 @@ struct alignas(8) Record {
     volatile LONG requestWriting;
     volatile LONG menuBorder; // Former alignment padding. Zero means no published appearance, 1..4 encode off/red/blue/yellow.
     volatile LONG64 pinchFrameTime;
+    volatile LONG windowsControlsOnly;
+    volatile LONG64 typingAt;
+    volatile LONG64 typingWindow;
 };
-static_assert(sizeof(Record) == 328 && offsetof(Record, menuBorder) == 316 && offsetof(Record, pinchFrameTime) == 320);
+static_assert(sizeof(Record) == 352 && offsetof(Record, pinchFrameTime) == 320 && offsetof(Record, windowsControlsOnly) == 328 &&
+              offsetof(Record, typingAt) == 336 && offsetof(Record, typingWindow) == 344);
 inline bool pinchDown(const Record& record) {
     return record.down && record.phase == static_cast<LONG>(pinch::Phase::Pinch);
 }
@@ -1352,6 +1369,7 @@ public:
         if (!record_) return;
         const bool zoomEnabled = config.managesZoom();
         const bool mouseEnabled = config.mouseControls && zoomEnabled;
+        InterlockedExchange(&record_->windowsControlsOnly, !config.keyboardInterop);
         InterlockedExchange(&record_->controlEnabled, zoomEnabled);
         InterlockedExchange(&record_->wheelEnabled, mouseEnabled && config.smoothWheel);
         InterlockedExchange(&record_->hideUi, config.hideMagnifier ? 1 : 0);
@@ -1361,12 +1379,18 @@ public:
         InterlockedExchange(&record_->menuBorder, config.menuBorder + 1);
         InterlockedExchange(&record_->instantSwitch, config.touchpadControls && zoomEnabled && config.instantHorizontalSwitch);
         InterlockedExchange(&record_->normalInOverview, config.normalZoomInOverview ? 1 : 0);
-        InterlockedExchange(&record_->keyboardStep, config.keyboardStep);
+        InterlockedExchange(&record_->keyboardStep, config.keyboardInterop ? config.keyboardStep : 0);
         InterlockedExchange(&record_->keyboardHoldMultiplier, std::clamp(config.keyboardHoldMultiplier, 1, 4));
         InterlockedExchange(&record_->maxZoomPercent, static_cast<LONG>(config.maxZoom * 100));
-        if (!config.enabled || config.observeOnly) {
+        if (!zoomEnabled) {
             InterlockedExchange(&record_->appliedSequence, record_->requestedSequence);
             InterlockedExchange(&record_->pendingCommand, 0);
+        }
+        if (!config.keyboardInterop) {
+            InterlockedExchange(&record_->startAtNormal, 0);
+            InterlockedExchange64(&record_->windowWheelPacket, 0);
+            InterlockedExchange64(&record_->typingAt, 0);
+            InterlockedExchange64(&record_->typingWindow, 0);
         }
         wake();
     }
@@ -2209,9 +2233,9 @@ public:
     }
     void useTestNativeRecord(bridge::Record* record) { native_.useTestRecord(record); }
 #endif
-    bool initialize(bool standaloneApi = false) {
+    bool initialize(bool standaloneApi = false, bool createBridge = true) {
         nativeRouting_ = !standaloneApi;
-        native_.open();
+        native_.open(createBridge);
         // Windhawk's MinGW SDK omits these function declarations and import
         // library. Resolve the documented API from the system DLL explicitly.
         module_ = LoadLibraryExW(L"Magnification.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -2509,7 +2533,29 @@ inline bool activateWindow(int direction) { return switcher.activate(direction);
 // Hooks run on their own message loop: a cold ShellExecute on the host cannot
 // time out a global hook. All keyboard events are observed and passed through.
 class MouseInputBroker {
+    static bool editingKey(DWORD vk) {
+        return (vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z') ||
+               (vk >= VK_NUMPAD0 && vk <= VK_DIVIDE) || (vk >= VK_OEM_1 && vk <= VK_OEM_3) ||
+               (vk >= VK_OEM_4 && vk <= VK_OEM_8) || vk == VK_OEM_102 || vk == VK_SPACE ||
+               vk == VK_BACK || vk == VK_DELETE || vk == VK_RETURN || vk == VK_PROCESSKEY;
+    }
+    void noteEditingKey(DWORD vk) {
+        if (!state_) return;
+        if (state_->typingAt) InterlockedExchange64(&state_->typingAt, 0);
+        if (!state_->controlEnabled || state_->windowsControlsOnly || state_->nativeLevel <= 10000 ||
+            !(state_->nativeCaps & compatibility::NativePointerGuard) || menu_.commandModifierDown() || !editingKey(vk)) return;
+        GUITHREADINFO info{};
+        info.cbSize = sizeof(info);
+        if (!apiGuiInfo(0, &info) || !info.hwndFocus || !apiCursor(&typingPointer_) || (info.flags &
+            (GUI_INMENUMODE | GUI_INMOVESIZE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE))) return;
+        // Browsers and other UI Automation editors can own keyboard focus
+        // without exposing a Win32 caret. Enter or Space may activate a button.
+        if (!info.hwndCaret && (vk == VK_RETURN || vk == VK_SPACE || vk == VK_DELETE || vk == VK_BACK)) return;
+        InterlockedExchange64(&state_->typingWindow, reinterpret_cast<LONG64>(info.hwndFocus));
+        InterlockedExchange64(&state_->typingAt, GetTickCount64());
+    }
 #ifdef PINCH_ZOOM_RUNTIME_TEST
+    inline static decltype(&GetGUIThreadInfo) apiGuiInfo = GetGUIThreadInfo;
     friend struct InputBrokerTestAccess;
     inline static decltype(&GetAsyncKeyState) apiReadKey = GetAsyncKeyState;
     inline static decltype(&SendInput) apiSendInput = SendInput;
@@ -2521,6 +2567,7 @@ class MouseInputBroker {
     inline static decltype(&SetTimer) apiSetTimer = SetTimer;
     inline static decltype(&KillTimer) apiKillTimer = KillTimer;
 #else
+    inline static const auto apiGuiInfo = GetGUIThreadInfo;
     inline static const auto apiReadKey = GetAsyncKeyState;
     inline static const auto apiSendInput = SendInput;
     inline static const auto apiKeyEvent = keybd_event;
@@ -2554,6 +2601,7 @@ class MouseInputBroker {
     unsigned primaryDown_ = 0, pendingButton_ = 0;
     bool chordOwned_ = false, escapeDown_ = false;
     POINT pendingPoint_{};
+    POINT typingPointer_{};
     DWORD pendingTime_ = 0;
     struct IntegrityCache { DWORD pid = 0, level = 0; };
     IntegrityCache pointerIntegrity_, foregroundIntegrity_;
@@ -2724,6 +2772,7 @@ class MouseInputBroker {
             const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             if (!(event->flags & LLKHF_INJECTED)) {
                 owner_->consumeResync();
+                if (down) owner_->noteEditingKey(event->vkCode);
                 if (down && owner_->chordTimer_) owner_->replayButton();
                 if (event->vkCode == VK_ESCAPE) {
                     if (down && !owner_->escapeDown_ && owner_->menu_.winOnly() && (owner_->options_.load(std::memory_order_relaxed) & 1u)) {
@@ -2750,6 +2799,9 @@ class MouseInputBroker {
         auto* broker = owner_;
         if (code != HC_ACTION || !broker) return apiNext(nullptr, code, message, data);
         const auto* event = reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+        if (!(event->flags & LLMHF_INJECTED) && broker->state_ && broker->state_->typingAt &&
+            (message != WM_MOUSEMOVE || event->pt.x != broker->typingPointer_.x || event->pt.y != broker->typingPointer_.y))
+            InterlockedExchange64(&broker->state_->typingAt, 0);
         // Windows labels the mouse messages produced by a pen or touch screen.
         constexpr ULONG_PTR tabletSignature = 0xff515700;
         constexpr ULONG_PTR tabletMask = 0xffffff00;
@@ -2940,6 +2992,16 @@ public:
     ~MouseInputBroker() { stop(); }
 };
 
+struct ActiveSupport {
+    bool threeFingerGate = false;
+    bool pinchPointerGuard = false;
+};
+
+inline ActiveSupport activeSupport(const bridge::Record* state, bool gateReady, bool nativeReady) {
+    return {state && gateReady && (state->gateCaps & compatibility::GateSwipe),
+            state && nativeReady && (state->nativeCaps & compatibility::NativePointerGuard)};
+}
+
 // The system's menu loop belongs to a short-lived UI thread. The host keeps
 // pumping HID, render timers and session notifications until the menu closes.
 class QuickMenu {
@@ -2949,12 +3011,13 @@ class QuickMenu {
     std::atomic<bool> cancelled_{false};
     pinch::Config config_;
     bool canZoom_ = false, nativeReady_ = false, preferences_ = false, readingAvailable_ = false;
+    ActiveSupport support_{};
     int shortcut_ = 0;
     static DWORD WINAPI run(void* self) { return static_cast<QuickMenu*>(self)->popup(); }
 
     DWORD popup() {
         const bool spanish = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
-        const HMENU menu = build(config_, spanish, canZoom_, nativeReady_, preferences_, shortcut_, readingAvailable_);
+        const HMENU menu = build(config_, spanish, canZoom_, nativeReady_, preferences_, shortcut_, readingAvailable_, support_);
         if (!menu) return 0;
         POINT point{};
         GetCursorPos(&point);
@@ -2985,7 +3048,7 @@ class QuickMenu {
     }
 public:
     static HMENU build(const pinch::Config& config, bool spanish, bool canZoom, bool nativeReady,
-                       bool preferences, int shortcut, bool readingAvailable = true) {
+                       bool preferences, int shortcut, bool readingAvailable = true, ActiveSupport support = {}) {
         const auto label = [spanish](const wchar_t* en, const wchar_t* es) { return spanish ? es : en; };
         const HMENU root = CreatePopupMenu();
         if (!root) return nullptr;
@@ -3005,25 +3068,26 @@ public:
         item(root, Command::ZoomOut, label(L"Zoom &out", L"A&lejar"), canZoom && nativeReady);
         item(root, Command::ZoomReset, label(L"Reset to &100%", L"Volver al &100 %"), canZoom && nativeReady);
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        const bool customControls = preferences && config.keyboardInterop;
         item(root, Command::ToggleMouse, label(L"&Mouse controls (wheel and buttons)", L"&Ratón (rueda y botones)"),
-             preferences, config.mouseControls);
+             customControls, config.mouseControls);
         item(root, Command::ToggleTouchpad, label(L"&Touchpad gestures", L"&Gestos del panel táctil"),
-             preferences, config.touchpadControls);
+             customControls, config.touchpadControls);
         const wchar_t* readingLabel = readingAvailable
             ? label(L"Allow Magnifier to read from the &pointer", L"Permitir &lectura desde el puntero")
             : label(L"Windows controls pointer reading", L"Windows controla la lectura desde el puntero");
         item(root, Command::ToggleReading, readingLabel, preferences && readingAvailable, !readingAvailable || !config.disableReading);
         const HMENU border = group(label(L"Zoom &border", L"&Borde del zoom"));
-        item(border, Command::BorderOff, label(L"&Off", L"&Desactivado"), preferences);
-        item(border, Command::BorderRed, label(L"&Red", L"&Rojo"), preferences);
-        item(border, Command::BorderBlue, label(L"&Blue", L"&Azul"), preferences);
-        item(border, Command::BorderYellow, label(L"&Yellow", L"A&marillo"), preferences);
+        item(border, Command::BorderOff, label(L"&Off", L"&Desactivado"), customControls);
+        item(border, Command::BorderRed, label(L"&Red", L"&Rojo"), customControls);
+        item(border, Command::BorderBlue, label(L"&Blue", L"&Azul"), customControls);
+        item(border, Command::BorderYellow, label(L"&Yellow", L"A&marillo"), customControls);
         CheckMenuRadioItem(border, 0, 3, std::clamp(config.menuBorder, 0, 3), MF_BYPOSITION);
         const HMENU steps = group(label(L"&Keyboard zoom increment", L"&Incremento del zoom con teclado"));
-        item(steps, Command::KeyboardSystem, label(L"&Windows setting", L"Valor de &Windows"), preferences);
-        item(steps, Command::Keyboard10, L"1&0 %", preferences);
-        item(steps, Command::Keyboard25, L"&25 %", preferences);
-        item(steps, Command::Keyboard50, L"&50 %", preferences);
+        item(steps, Command::KeyboardSystem, label(L"&Windows setting", L"Valor de &Windows"), customControls);
+        item(steps, Command::Keyboard10, L"1&0 %", customControls);
+        item(steps, Command::Keyboard25, L"&25 %", customControls);
+        item(steps, Command::Keyboard50, L"&50 %", customControls);
         const std::array<int, 4> increments{0, 10, 25, 50};
         const auto current = std::find(increments.begin(), increments.end(), config.keyboardStep);
         if (current != increments.end()) CheckMenuRadioItem(steps, 0, 3, static_cast<UINT>(current - increments.begin()), MF_BYPOSITION);
@@ -3041,6 +3105,19 @@ public:
         hint(label(L"Full screen: Ctrl+Alt+F", L"Pantalla completa: Ctrl+Alt+F"));
         hint(label(L"Lens: Ctrl+Alt+L", L"Lente: Ctrl+Alt+L"));
         hint(label(L"Docked: Ctrl+Alt+D", L"Acoplada: Ctrl+Alt+D"));
+        const HMENU status = group(label(L"Com&patibility", L"Com&patibilidad"));
+        const wchar_t* const rows[] = {
+            nativeReady ? label(L"Zoom engine connected", L"Motor de zoom conectado")
+                        : label(L"Zoom engine inactive", L"Motor de zoom inactivo"),
+            config.keyboardInterop && support.threeFingerGate ? label(L"Three-finger gesture filter available", L"Filtro de gestos de tres dedos disponible")
+                                    : label(L"Windows handles three-finger gestures", L"Windows gestiona los gestos de tres dedos"),
+            config.keyboardInterop && support.pinchPointerGuard ? label(L"Pinch pointer protection available", L"Protección del puntero durante el pellizco disponible")
+                                      : label(L"Windows handles pointer tracking", L"Windows gestiona el seguimiento del puntero")
+        };
+        for (const auto* row : rows)
+            if (!AppendMenuW(status, MF_STRING, 0x100, row)) ok = false;
+        item(status, Command::ToggleWindowsControls, label(L"Use &Windows controls only", L"Usar solo los controles de &Windows"),
+             preferences, !config.keyboardInterop);
         item(root, Command::WindowsSettings, label(L"Magnifier &settings and views…", L"&Ajustes y vistas de la Lupa…"));
         item(root, Command::ResetPreferences, label(L"Restore Windhawk settings",
              L"Volver a los ajustes de Windhawk"), preferences);
@@ -3049,11 +3126,12 @@ public:
         return nullptr;
     }
     HANDLE thread() const { return thread_; }
-    bool open(const pinch::Config& config, bool zoom, bool ready, bool preferences, int shortcut, bool readingAvailable) {
+    bool open(const pinch::Config& config, bool zoom, bool ready, bool preferences, int shortcut, bool readingAvailable, ActiveSupport support) {
         if (thread_) return false;
         config_ = config;
         canZoom_ = zoom; nativeReady_ = ready; preferences_ = preferences; shortcut_ = shortcut;
         readingAvailable_ = readingAvailable;
+        support_ = support;
         cancelled_.store(false);
         thread_ = CreateThread(nullptr, 0, run, this, 0, nullptr);
         return thread_ != nullptr;
@@ -3067,7 +3145,7 @@ public:
         GetExitCodeThread(thread_, &choice);
         CloseHandle(std::exchange(thread_, nullptr));
         if (cancelled_.load() || choice < static_cast<UINT>(Command::ZoomIn) ||
-            choice > static_cast<UINT>(Command::ResetPreferences)) return std::nullopt;
+            choice > static_cast<UINT>(Command::ToggleWindowsControls)) return std::nullopt;
         return static_cast<Command>(choice);
     }
     ~QuickMenu() {
@@ -3144,12 +3222,13 @@ class Host {
             !compatibility::nativeDeclined(state->nativeCaps, state->resolverReasonNative);
     }
     bool menuReadingAvailable() const {
-        return !bridge_.magnifierProcessAlive() || bridge_.get()->readingReady;
+        return config_.keyboardInterop && (!bridge_.magnifierProcessAlive() || bridge_.get()->readingReady);
     }
     void showMenu() {
-        if (sessionActive_)
-            quickMenu_.open(config_, menuZoomAvailable(), bridge_.magnifierAvailable(), writeMenu_ != nullptr,
-                            menuShortcut_, menuReadingAvailable());
+        if (!sessionActive_) return;
+        const bool ready = bridge_.magnifierAvailable();
+        quickMenu_.open(config_, menuZoomAvailable(), ready, writeMenu_ != nullptr,
+                        menuShortcut_, menuReadingAvailable(), activeSupport(bridge_.get(), bridge_.gateAvailable(), ready));
     }
     void chooseMenu(quick_menu::Command command, std::uint64_t now) {
         using quick_menu::Command;
@@ -3159,6 +3238,7 @@ class Host {
             return;
         }
         if (command != Command::ZoomIn && command != Command::ZoomOut && command != Command::ZoomReset) {
+            if (!config_.keyboardInterop && command != Command::ToggleWindowsControls && command != Command::ResetPreferences) return;
             if (command == Command::ToggleReading && !menuReadingAvailable()) return;
             if (writeMenu_ && writeMenu_(command)) applySettings();
             return;
@@ -3202,15 +3282,16 @@ class Host {
         }
         zoom_.end();
         restartGestureTracking();
+        if (!next.keyboardInterop) windowWheel_.reset();
         config_ = next;
-        if (!syncCoreHotkeys()) config_.enabled = false;
+        if (window_ && !syncCoreHotkeys()) config_.enabled = false;
         bridge_.configure(interactiveConfig());
-        syncOptionalInputs();
+        if (window_) syncOptionalInputs();
         bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
         nativeLaunch_.resetAttempts();
         if (!zoomInputEnabled()) disarmZoomMode();
         else updateZoomMode();
-        if (!config_.enabled || config_.observeOnly) zoom_.resetToNormal();
+        if (config_.keyboardInterop && (!config_.enabled || config_.observeOnly)) zoom_.resetToNormal();
         bridge_.syncNative();
     }
     bool touchpadGateEnabled() const {
@@ -3669,7 +3750,7 @@ class Host {
         inputRegistered_ = false;
     }
     bool touchpadInputSelected() const {
-        return config_.enabled && config_.touchpadControls && (config_.observeOnly || config_.keyboardInterop);
+        return config_.enabled && config_.touchpadControls && config_.keyboardInterop;
     }
     bool touchpadBackendAvailable() const {
 #ifdef PINCH_ZOOM_STANDALONE
@@ -3701,7 +3782,7 @@ class Host {
     }
     bool syncCoreHotkeys() {
         if (!menuShortcut_ || menuShortcut_ == 3) menuShortcut_ = registerMenuShortcut(window_);
-        if (!config_.enabled) {
+        if (!config_.enabled || !config_.keyboardInterop) {
             if (std::exchange(resetHotkeyRegistered_, false)) UnregisterHotKey(window_, kResetHotkey);
             if (std::exchange(pauseHotkeyRegistered_, false)) UnregisterHotKey(window_, kPauseHotkey);
             return true;
@@ -4093,7 +4174,7 @@ class Host {
             case WM_HOTKEY:
                 if (w == kMenuHotkey) { host->showMenu(); return 0; }
                 if (w != kPauseHotkey && w != kResetHotkey) return 0;
-                if (!host->sessionActive_) return 0;
+                if (!host->sessionActive_ || !host->config_.keyboardInterop) return 0;
                 host->disarmZoomMode();
                 host->zoom_.resetToNormal();
                 host->bridge_.syncNative();
@@ -4305,13 +4386,21 @@ int wmain(int argc, wchar_t** argv) {
         DWORD owner{};
         const auto menu = opened ? queryMenuHotkey(mapping, target, owner) : 0;
         const char* shortcut = menu == 1 ? "\"Win+Alt+M\"" : menu == 2 ? "\"Win+Ctrl+Alt+M\"" : "null";
+        const bool gate = mapping.gateAvailable(), native = mapping.magnifierAvailable();
+        const auto support = runtime::activeSupport(state, gate, native);
+        const auto resolver = [](LONG mode) { return mode == 1 ? "profile" : mode == 2 ? "symbols" : "none"; };
         std::printf("{\"schemaVersion\":1,\"hostReady\":%s,\"gateReady\":%s,\"magnifierReady\":%s,"
                     "\"shellPid\":%ld,\"magnifierPid\":%ld,\"magnifierError\":%ld,\"bridgeError\":%lu,"
-                    "\"menuAvailable\":%s,\"menuShortcut\":%s}\n",
-                    host ? "true" : "false", mapping.gateAvailable() ? "true" : "false",
-                    mapping.magnifierAvailable() ? "true" : "false", state ? state->shellPid : 0L,
+                    "\"menuAvailable\":%s,\"menuShortcut\":%s,\"compatibility\":{\"nativeResolver\":\"%s\","
+                    "\"shellResolver\":\"%s\",\"nativeError\":%ld,\"shellError\":%ld,"
+                    "\"threeFingerGate\":%s,\"pinchPointerGuard\":%s}}\n",
+                    host ? "true" : "false", gate ? "true" : "false",
+                    native ? "true" : "false", state ? state->shellPid : 0L,
                     state ? state->magnifierPid : 0L, state ? state->nativeError : 0L, error,
-                    menu ? "true" : "false", shortcut);
+                    menu ? "true" : "false", shortcut,
+                    resolver(state ? state->resolverModeNative : 0L), resolver(state ? state->resolverModeGate : 0L),
+                    state ? state->resolverReasonNative : 0L, state ? state->resolverReasonGate : 0L,
+                    support.threeFingerGate ? "true" : "false", support.pinchPointerGuard ? "true" : "false");
         if (!opened && error != ERROR_FILE_NOT_FOUND) return 1;
         return host ? 0 : 3;
     }
@@ -4492,6 +4581,14 @@ SavePerMonitorRegistry originalSavePerMonitor = nullptr;
 std::atomic<bool> overviewSuspended{false};
 std::optional<pinch::View> overviewView;
 std::atomic<bool> keepPointerStable{true};
+std::atomic<bool> protectTypingPointer{true};
+#ifdef PINCH_ZOOM_NATIVE_TEST
+decltype(&GetGUIThreadInfo) typingGuiInfo = GetGUIThreadInfo;
+decltype(&GetCursorPos) typingPointer = GetCursorPos;
+#else
+const auto typingGuiInfo = GetGUIThreadInfo;
+const auto typingPointer = GetCursorPos;
+#endif
 std::atomic<void*> nativeUi{nullptr};
 std::atomic<bool> trackingInitialized{false};
 std::atomic<DWORD> rendererThread{0};
@@ -4519,6 +4616,7 @@ class NativeMapping : public bridge::Mapping {
         if (!shared) return;
         staged_.hideUi = shared->hideUi;
         staged_.keyboardStep = shared->keyboardStep;
+        staged_.windowsControlsOnly = shared->windowsControlsOnly;
         staged_.keyboardHoldMultiplier = shared->keyboardHoldMultiplier;
         staged_.maxZoomPercent = shared->maxZoomPercent;
         staged_.disableReading = shared->disableReading;
@@ -5124,9 +5222,10 @@ BOOL CALLBACK wakeExistingTree(HWND window, LPARAM) {
     return TRUE;
 }
 void change(void* self, float level, POINT* point) {
+    const bool windowsOnly = mapping.get() && mapping.get()->windowsControlsOnly;
     const bool observed = observesNativeCommands();
     const bool synchronousCommand = !applyingPinch && nativeCommandDepth != 0;
-    if (!applyingPinch && !nativeCommandDepth && isManagedTargetEcho(self)) {
+    if (!windowsOnly && !applyingPinch && !nativeCommandDepth && isManagedTargetEcho(self)) {
         // This setter physically retargets the native animator. Replaying an
         // old callback would reverse the accepted objective. OnMouse/MoveTo
         // still perform native mouse tracking without going through this path.
@@ -5142,10 +5241,10 @@ void change(void* self, float level, POINT* point) {
         explicit ExternalCommand(bool value) : active(value) { if (active) ++nativeCommandDepth; }
         ~ExternalCommand() { if (active) --nativeCommandDepth; }
     } externalCommand(!applyingPinch);
-    if (overviewSuspended.load() && !applyingPinch) { level = 1; point = nullptr; }
+    if (!windowsOnly && overviewSuspended.load() && !applyingPinch) { level = 1; point = nullptr; }
     rendererThread.store(GetCurrentThreadId());
     nativeSelf = self;
-    if (InterlockedExchange(&mapping.get()->startAtNormal, 0)) {
+    if (InterlockedExchange(&mapping.get()->startAtNormal, 0) && !windowsOnly) {
         // A pinch-started process must not replay a previously saved keyboard zoom.
         void* keeper = nullptr;
         if (SUCCEEDED(getKeeper(&keeper)) && keeper) {
@@ -5166,7 +5265,7 @@ void change(void* self, float level, POINT* point) {
     const bool recoveredPrime = awaitingPrime && !stopping.load() && std::isfinite(level) && level > 1 && level <= 16;
     if (synchronousCommand || unobservedCommand)
         InterlockedExchange(&state->currentSource, static_cast<LONG>(nativeCommandSource));
-    if (!observed || applyingPinch || synchronousCommand || recoveredPrime) publish(level);
+    if (windowsOnly || !observed || applyingPinch || synchronousCommand || recoveredPrime) publish(level);
     rendererGeneration.fetch_add(1);
     if (unobservedCommand && std::abs(level * 10000.0 - before) >= 1) {
         InterlockedExchange(&mapping.get()->appliedSequence, mapping.get()->requestedSequence);
@@ -5186,7 +5285,8 @@ void change(void* self, float level, POINT* point) {
     }
 }
 long readOption(void* self, int name) {
-    if (name == 20 && mapping.get() && mapping.get()->keyboardStep > 0) return mapping.get()->keyboardStep;
+    if (name == 20 && mapping.get() && !mapping.get()->windowsControlsOnly && mapping.get()->keyboardStep > 0)
+        return mapping.get()->keyboardStep;
     return getOption(self, name); // Holding never changes the configured native increment.
 }
 
@@ -5204,8 +5304,22 @@ bool keepPinchDeliveryStationary() {
     return applyingPinch && applyingTouchpadPinch && !nativeCommandDepth &&
            keepPointerStable.load() && !stopping.load() && mapping.get() && mapping.get()->controlEnabled;
 }
+bool editingWithStationaryPointer() {
+    auto* state = mapping.get();
+    if (!state || !state->typingAt || state->windowsControlsOnly || !state->controlEnabled ||
+        state->nativeLevel <= 10000 || !protectTypingPointer.load() || stopping.load() || applyingPinch || nativeCommandDepth) return false;
+    const LONG64 stamp = InterlockedCompareExchange64(&state->typingAt, 0, 0);
+    const auto now = GetTickCount64();
+    if (stamp <= 0 || now - static_cast<ULONGLONG>(stamp) > 750 || !bridge::heartbeatFresh(*state, now)) return false;
+    GUITHREADINFO info{};
+    info.cbSize = sizeof(info);
+    return typingGuiInfo(0, &info) && info.hwndFocus &&
+           reinterpret_cast<LONG64>(info.hwndFocus) == state->typingWindow &&
+           !(info.flags & (GUI_INMENUMODE | GUI_INMOVESIZE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)) &&
+           state->typingAt == stamp;
+}
 void moveMouse(void* self, POINT point) {
-    if (keepPinchDeliveryStationary() || holdPointer()) {
+    if (keepPinchDeliveryStationary() || holdPointer() || editingWithStationaryPointer()) {
         if (auto* state = mapping.get()) {
             InterlockedIncrement(&state->blockedCursorMoves);
             const auto address = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
@@ -5224,6 +5338,11 @@ BOOL WINAPI clipCursor(const RECT* rectangle) {
             // While held, release shrinking bounds. After lift leave the
             // current native bounds alone, even if a delayed setter requests new ones.
             return held ? originalClipCursor(nullptr) : TRUE;
+        }
+        POINT pointer{};
+        if (editingWithStationaryPointer() && typingPointer(&pointer) && !PtInRect(rectangle, pointer)) {
+            if (auto* state = mapping.get()) InterlockedIncrement(&state->blockedCursorClips);
+            return originalClipCursor(nullptr);
         }
     }
     return originalClipCursor(rectangle);
@@ -5492,7 +5611,7 @@ void zoomCommand(void* self, int command) {
 // first consumes the event, so Source and Magnifier never both enqueue it.
 void wheel(void* self, int delta) {
     const auto now = keyboardClock64();
-    if (keyboardWheelMessage && keyboardNativeTimestampSet && now >= keyboardNativeClock &&
+    if (mapping.get() && !mapping.get()->windowsControlsOnly && keyboardWheelMessage && keyboardNativeTimestampSet && now >= keyboardNativeClock &&
         now - keyboardNativeClock <= 60000 &&
         static_cast<std::int32_t>(keyboardWheelTimestamp - keyboardNativeTimestamp) < 0) {
         return; // An older queued wheel relay cannot cancel or overwrite a newer accepted key.
@@ -5550,6 +5669,15 @@ bool overviewAvailable() {
 }
 bool updateOverview(bool preserveInput) {
     auto* state = mapping.get();
+    if (state->windowsControlsOnly) {
+        // Windows already owns the visible viewport. Discard the saved
+        // managed view without moving it during or after the handoff.
+        overviewSuspended.store(false);
+        overviewView.reset();
+        InterlockedExchange(&state->overviewSavedLevel, 0);
+        InterlockedExchange(&state->shellApplied, state->shellRevision);
+        return true;
+    }
     if (!(state->shellMask & 1)) InterlockedExchange(&state->overviewBypassed, 0);
     const bool suspend = !state->overviewBypassed && overviewAvailable() && state->controlEnabled && state->normalInOverview && (state->shellMask & 1) != 0 && (overviewSuspended.load() || !state->pendingGestures);
     if (suspend == overviewSuspended.load()) { state->shellApplied = state->shellRevision; return true; }
@@ -5664,6 +5792,11 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
         } active;
         auto* state = mapping.get();
         if (w == 1) { updateOverview(); return 0; }
+        if (state->windowsControlsOnly) {
+            InterlockedExchange(&state->pendingCommand, 0);
+            InterlockedExchange(&state->appliedSequence, state->requestedSequence);
+            return 0;
+        }
         const LONG sequence = InterlockedCompareExchange(&state->requestedSequence, 0, 0);
         const LONG previousAck = InterlockedCompareExchange(&state->appliedSequence, 0, 0);
         const LONG action = InterlockedExchange(&state->pendingCommand, 0);
@@ -6120,6 +6253,7 @@ bool initialize() {
     getKeeper = reinterpret_cast<GetKeeper>(targets[3]);
     hiding.store(false); // A staged process has not proved ownership of any UI.
     keepPointerStable.store(Wh_GetIntSetting(L"keepPointerStable") != 0);
+    protectTypingPointer.store(Wh_GetIntSetting(L"allowTypingPointerWarps") == 0);
     hooksAttempted = true;
     // Missing optional groups are skipped before any member is installed. An
     // actual hook failure is fatal, so Windhawk rolls back this initialization.
@@ -6259,7 +6393,6 @@ Continue originalContinue = nullptr;
 Finish originalFinish = nullptr;
 Cancel originalCancel = nullptr;
 bridge::Mapping mapping;
-bool shell = false;
 bool symbolUnsupported = false;
 bool hooksAttempted = false;
 LONG capabilities = 0;
@@ -6285,7 +6418,8 @@ void pendingChange(int delta) {
 }
 bool nativeDeclined() {
     const auto* record = mapping.get();
-    return record && compatibility::nativeDeclined(static_cast<std::uint32_t>(record->nativeCaps), record->resolverReasonNative);
+    return record && (record->windowsControlsOnly ||
+                      compatibility::nativeDeclined(static_cast<std::uint32_t>(record->nativeCaps), record->resolverReasonNative));
 }
 int directSwipeDirection(pinch::Phase phase) {
     auto* record = mapping.get();
@@ -6301,8 +6435,8 @@ HRESULT startCommon(void* self, int x, int y, unsigned device, Context context) 
     readPointerFrame(device, &contacts, nullptr);
     // Raw HID is authoritative for a three-finger pinch when the pointer-frame
     // query is temporarily empty. An explicit four-finger frame always bypasses.
-    const bool classify = contacts < 4 && mapping.get() && mapping.get()->enabled && bridge::heartbeatFresh(*mapping.get());
-    const auto phase = classify && !nativeDeclined() ? mapping.phase() : pinch::Phase::Swipe;
+    const bool classify = contacts < 4 && mapping.get() && mapping.get()->enabled && bridge::heartbeatFresh(*mapping.get()) && !nativeDeclined();
+    const auto phase = classify ? mapping.phase() : pinch::Phase::Swipe;
     const int directDirection = classify ? directSwipeDirection(phase) : 0;
     State state;
     state.x = x; state.y = y; state.device = device; state.context = context;
@@ -6353,12 +6487,13 @@ HRESULT continueSwipe(void* self, int x, int y, int dx, int dy, unsigned device)
             if (current.cancelled) return S_OK; // A cancelled Windows gesture is terminal until Finish/Cancel.
             if (contacts >= 4) { current.classify = false; current.mayClassify = false; current.gate = pinch::GestureGate(pinch::Phase::Swipe); }
             if (!current.classify && current.mayClassify && mapping.threeContacts()) current.classify = true;
-            const auto phase = current.classify && !nativeDeclined() ? mapping.phase() : pinch::Phase::Swipe;
-            if (nativeDeclined()) current.gate = pinch::GestureGate(pinch::Phase::Swipe);
+            const bool passThrough = nativeDeclined();
+            const auto phase = current.classify && !passThrough ? mapping.phase() : pinch::Phase::Swipe;
+            if (passThrough) current.gate = pinch::GestureGate(pinch::Phase::Swipe);
             current.gate.update(phase);
             uncertain = current.classify && phase == pinch::Phase::Pending;
             if (current.pending && current.gate.mode() != pinch::GateMode::Pending) { current.pending = false; endPending = true; }
-            if (!current.direct && current.classify) {
+            if (!current.direct && current.classify && !passThrough) {
                 if (const int dir = directSwipeDirection(phase)) {
                     current.direct = true;
                     switchNow = true;
@@ -6463,7 +6598,6 @@ bool initialize() {
     if (!mapping.open()) return false;
     symbolUnsupported = false;
     hooksAttempted = false;
-    shell = false;
     capabilities = 0;
     bridge::desktopRaised = nullptr;
     const auto unsupported = [] {
@@ -6505,9 +6639,10 @@ bool initialize() {
     InterlockedExchange(&mapping.get()->resolverModeGate, profiled ? 1 : 2);
     std::uint32_t found = 0;
     for (unsigned i = 0; i < std::size(targets); ++i) if (targets[i]) found |= compatibility::symbol(i);
-    // All four gesture entrypoints are required before registering any hook.
+    // Both groups must be complete independently. Visibility can continue
+    // observing Task View even when all touchpad gestures belong to Windows.
     if (!compatibility::gatePlan(found, false).supported) {
-        Wh_Log(L"Native swipe gate unavailable; preserving native gestures while public host remains active.");
+        Wh_Log(L"Shell gesture and Task View groups unavailable; retaining native behavior.");
         return unsupported();
     }
     const HMODULE explorerModule = GetModuleHandleW(nullptr);
@@ -6521,15 +6656,17 @@ bool initialize() {
     InterlockedExchange(&mapping.get()->resolverModeDesktop, bridge::desktopRaised ? (desktopProfiled ? 1 : 2) : 0);
     const auto plan = compatibility::gatePlan(found, bridge::desktopRaised != nullptr);
     hooksAttempted = true;
-    const bool startInstalled = startUsesContext
-        ? Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start), reinterpret_cast<void**>(&originalStart))
-        : Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start4), reinterpret_cast<void**>(&originalStart4));
-    const bool installed =
-        startInstalled &&
-        Wh_SetFunctionHook(targets[1], reinterpret_cast<void*>(continueSwipe), reinterpret_cast<void**>(&originalContinue)) &&
-        Wh_SetFunctionHook(targets[2], reinterpret_cast<void*>(finish), reinterpret_cast<void**>(&originalFinish)) &&
-        Wh_SetFunctionHook(targets[3], reinterpret_cast<void*>(cancel), reinterpret_cast<void**>(&originalCancel)) &&
-        (!(plan.capabilities & compatibility::GateVisibility) ||
+    bool swipeInstalled = true;
+    if (plan.capabilities & compatibility::GateSwipe) {
+        const bool startInstalled = startUsesContext
+            ? Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start), reinterpret_cast<void**>(&originalStart))
+            : Wh_SetFunctionHook(targets[0], reinterpret_cast<void*>(start4), reinterpret_cast<void**>(&originalStart4));
+        swipeInstalled = startInstalled &&
+            Wh_SetFunctionHook(targets[1], reinterpret_cast<void*>(continueSwipe), reinterpret_cast<void**>(&originalContinue)) &&
+            Wh_SetFunctionHook(targets[2], reinterpret_cast<void*>(finish), reinterpret_cast<void**>(&originalFinish)) &&
+            Wh_SetFunctionHook(targets[3], reinterpret_cast<void*>(cancel), reinterpret_cast<void**>(&originalCancel));
+    }
+    const bool installed = swipeInstalled && (!(plan.capabilities & compatibility::GateVisibility) ||
             (Wh_SetFunctionHook(targets[4], reinterpret_cast<void*>(shown), reinterpret_cast<void**>(&originalShown)) &&
              Wh_SetFunctionHook(targets[5], reinterpret_cast<void*>(dismissed), reinterpret_cast<void**>(&originalDismissed))));
     if (!installed) {
@@ -6537,31 +6674,41 @@ bool initialize() {
         InterlockedExchange(&mapping.get()->resolverReasonGate, ERROR_GEN_FAILURE);
         return false; // Actual hook failure must abort; never continue partially.
     }
-    shell = true;
     capabilities = static_cast<LONG>(plan.capabilities);
     InterlockedExchange(&mapping.get()->gateCaps, capabilities);
-    InterlockedExchange(&mapping.get()->resolverReasonGate, ERROR_SUCCESS);
+    InterlockedExchange(&mapping.get()->resolverReasonGate,
+                        capabilities & compatibility::GateSwipe ? ERROR_SUCCESS : ERROR_PROC_NOT_FOUND);
     return true;
 }
+#endif  // PINCH_ZOOM_GATE_TEST
 void ready() {
     if (auto* record = mapping.get()) {
         InterlockedExchange(&record->shellPid, static_cast<LONG>(GetCurrentProcessId()));
         InterlockedExchange(&record->pendingGestures, 0); // A restarted Explorer has no old native gestures.
         mapping.shellReason(1, false);
         InterlockedExchange(&record->gateCaps, capabilities);
-        InterlockedExchange(&record->gateReady, shell ? 1 : 0);
-        Wh_Log(L"Native swipe gate ready=%d; capabilities=0x%lx", shell, capabilities);
+        const bool swipe = (capabilities & compatibility::GateSwipe) != 0;
+        InterlockedExchange(&record->gateReady, swipe ? 1 : 0);
+#ifndef PINCH_ZOOM_GATE_TEST
+        Wh_Log(L"Native swipe gate ready=%d; capabilities=0x%lx", swipe, capabilities);
+#endif
     }
 }
 void stop() {
     if (auto* record = mapping.get(); record && record->shellPid == static_cast<LONG>(GetCurrentProcessId())) {
         InterlockedExchange(&record->gateReady, 0);
+        InterlockedExchange(&record->gateCaps, 0);
+        InterlockedExchange(&record->pendingGestures, 0);
+        mapping.shellReason(1, false);
+        mapping.shellReason(2, false);
         InterlockedExchange(&record->shellPid, 0);
+        mapping.wake();
     }
+#ifndef PINCH_ZOOM_GATE_TEST
     releaseShellModule();
     shellLease.release();
-}
 #endif  // PINCH_ZOOM_GATE_TEST
+}
 }  // namespace native_gate
 
 #ifndef PINCH_ZOOM_GATE_TEST
@@ -6746,6 +6893,7 @@ BOOL Wh_ModSettingsChanged(BOOL* reload) {
         if (const HWND target = magnifier::messageWindow.load()) PostMessageW(target, magnifier::kCancelKeyboardHold, 0, 0);
         magnifier::refreshNativeVisibility();
         magnifier::keepPointerStable.store(Wh_GetIntSetting(L"keepPointerStable") != 0);
+        magnifier::protectTypingPointer.store(Wh_GetIntSetting(L"allowTypingPointerWarps") == 0);
         magnifier::refreshBorderSettings();
         return TRUE;
     }

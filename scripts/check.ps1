@@ -73,6 +73,13 @@ if ($health.schemaVersion -ne 1 -or $health.hostReady -isnot [bool] -or $health.
     (!$health.menuAvailable -and $null -ne $health.menuShortcut)) { throw 'Invalid host status JSON.' }
 $expectedExit = if ($health.bridgeError -notin 0,2) { 1 } elseif ($health.hostReady) { 0 } else { 3 }
 if ($healthExit -ne $expectedExit) { throw 'Host status JSON disagrees with its exit code.' }
+$support = $health.compatibility
+if ($support.nativeResolver -notin 'profile','symbols','none' -or $support.shellResolver -notin 'profile','symbols','none' -or
+    $support.nativeError -isnot [ValueType] -or $support.shellError -isnot [ValueType] -or
+    $support.threeFingerGate -isnot [bool] -or $support.pinchPointerGuard -isnot [bool] -or
+    ($support.threeFingerGate -and !$health.gateReady) -or ($support.pinchPointerGuard -and !$health.magnifierReady)) {
+    throw 'Invalid compatibility diagnostics.'
+}
 Invoke-Compile 'mod' ($common + @('-shared', '-Wl,--export-all-symbols', '-DWH_MOD', ('-DWH_MOD_ID=L"' + $id + '"'),
     ('-DWH_MOD_VERSION=L"' + $version + '"'), '-include', (Join-Path $WindhawkPath 'Compiler\include\windhawk_api.h'),
     $source, $library, '-o', $modDll) + $links)
@@ -85,7 +92,7 @@ Invoke-Test 'keyboard-hold-tests' 'tests\keyboard_hold_tests.cpp' $winFlags
 Invoke-Compile 'native-integration' ($common + @('-municode', (Join-Path $projectRoot 'tests\native_integration.cpp'),
     '-o', (Join-Path $buildPath 'native-integration.exe')) + $links)
 Invoke-Compile 'native-performance' ($common + @('-municode', (Join-Path $projectRoot 'tests\native_performance.cpp'),
-    '-o', (Join-Path $buildPath 'native-performance.exe')) + $links)
+    '-o', (Join-Path $buildPath 'native-performance.exe'), '-lgdi32') + $links)
 & (Join-Path $buildPath 'native-performance.exe') --self-test
 if ($LASTEXITCODE) { throw 'Benchmark guard tests failed.' }
 $bench = & (Join-Path $buildPath 'native-performance.exe') --offline --seed 42

@@ -118,11 +118,32 @@ int wmain() {
     require(record.shellMask == 2, "closing Task View preserves a still-visible desktop reason");
     native_gate::mapping.shellReason(2, false);
     require(record.shellMask == 0, "all overview reasons can finish independently");
+    native_gate::capabilities = compatibility::GateVisibility;
+    native_gate::ready();
+    require(record.gateCaps == compatibility::GateVisibility && !native_gate::mapping.gateAvailable(),
+            "an observer-only shell publishes Task View while keeping touchpad interception disabled");
+    native_gate::shown(object, 2);
+    require(record.shellMask == 1 && !record.pendingGestures &&
+            compatibility::overviewAllowed(compatibility::NativeViewportRestore | compatibility::NativeKeyboardObserver,
+                                           record.gateCaps),
+            "a visibility-only shell can still drive Task View without consuming a gesture");
+    native_gate::stop();
+    require(!record.shellPid && !record.gateCaps && !record.shellMask,
+            "unloading the Task View observer clears its capability and releases any active overview");
     prepare(pinch::Phase::Pinch);
     record.nativeCaps = 0; record.resolverReasonNative = ERROR_NOT_SUPPORTED;
     begin(); move(); end();
     require(calls == "SCF", "a definitively unsupported zoom backend cannot consume Windows gestures");
     record.resolverReasonNative = 0;
+    prepare(pinch::Phase::Pending);
+    begin();
+    record.windowsControlsOnly = 1;
+    record.phase = static_cast<LONG>(pinch::Phase::Pinch);
+    record.swipeDirection = 1;
+    move(); end();
+    require(calls == "SCF" && record.pendingGestures == 0,
+            "handing a pending gesture to Windows forwards it without cancelling or switching windows");
+    record.windowsControlsOnly = 0;
     prepare(pinch::Phase::Pinch);
     begin();
     record.resolverReasonNative = ERROR_NOT_SUPPORTED;

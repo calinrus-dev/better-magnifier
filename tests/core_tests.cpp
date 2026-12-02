@@ -34,7 +34,7 @@ pinch::Config config = [] { pinch::Config value; value.acceleration = 0; value.m
 int main() {
     test("quick menu preferences override only explicit choices and reset to current Windhawk settings", [] {
         struct Store {
-            std::array<int, 5> values{-1, -1, -1, -1, -1};
+            std::array<int, 6> values{-1, -1, -1, -1, -1, -1};
             bool writable = true;
             int read(menu_settings::Field field) const { return values[static_cast<int>(field)]; }
             bool write(menu_settings::Field field, int value) {
@@ -63,13 +63,18 @@ int main() {
         for (int i = 0; i < 4; ++i) require(save(borders[i]) && effective().menuBorder == i, "border choice did not persist");
         const std::pair<quick_menu::Command, int> steps[] = {{KeyboardSystem, 0}, {Keyboard10, 10}, {Keyboard25, 25}, {Keyboard50, 50}};
         for (auto [command, value] : steps) require(save(command) && effective().keyboardStep == value, "keyboard step did not persist");
+        const auto managed = effective();
+        require(save(ToggleWindowsControls) && !effective().keyboardInterop && effective().keyboardStep == 50,
+                "using only Windows controls is persistent without losing the saved keyboard increment");
+        require(save(ToggleWindowsControls) && effective() == managed,
+                "leaving Windows-only controls restores all retained choices");
         const auto saved = store.values;
         require(!save(ZoomIn) && !save(WindowsSettings) && store.values == saved, "non-preference command changed storage");
         store.writable = false;
         require(!save(BorderOff) && !save(ResetPreferences) && store.values == saved, "failed writes changed effective settings");
         store.writable = true;
         require(save(ResetPreferences) && effective() == base && save(ResetPreferences), "reset did not return to current Windhawk defaults");
-        store.values = {-2, 4, 8, 7, 37};
+        store.values = {-2, 4, 8, 7, 37, 2};
         require(effective() == base, "invalid preferences replaced valid defaults");
     });
     test("spread produces continuous proportional zoom", [] {
@@ -675,7 +680,8 @@ int main() {
         for (const std::uint32_t build : {19041u, 19045u, 22000u, 22621u, 22631u, 26100u, 26200u, 26300u, 27800u}) {
             require(compatibility::symbolAbiVerifiedOn(build), "supported Windows build rejected");
         }
-        require(!compatibility::symbolAbiVerifiedOn(18363) && !compatibility::symbolAbiVerifiedOn(26200, 9),
+        require(!compatibility::symbolAbiVerifiedOn(18363) && !compatibility::symbolAbiVerifiedOn(26200, 9) &&
+                !compatibility::symbolAbiVerifiedOn(30000, 11),
                 "unsupported OS version unexpectedly accepted");
     });
     test("missing optional native symbols preserve the continuous core", [] {
@@ -694,8 +700,13 @@ int main() {
         constexpr auto all = (1u << 12) - 1;
         for (unsigned index : {0, 1, 2, 3, 5}) require(!compatibility::nativePlan(all & ~compatibility::symbol(index)).supported,
             "missing native core still allowed unsafe private calls");
-        require(!compatibility::nativePlan(all & ~compatibility::symbol(4) & ~compatibility::symbol(11)).supported,
-            "missing both bootstrap routes still allowed private calls");
+        const auto uiOnly = compatibility::nativePlan(all & ~compatibility::symbol(4) & ~compatibility::symbol(11));
+        require(uiOnly.supported && (uiOnly.capabilities & compatibility::NativeCore) &&
+                (uiOnly.capabilities & compatibility::NativeBootstrapUiOnly) &&
+                !(uiOnly.capabilities & compatibility::NativeBootstrapWindows),
+                "a verified UI bootstrap must work without the renderer-window recovery helper");
+        require(!compatibility::nativePlan(all & ~compatibility::symbol(4) & ~compatibility::symbol(10)).supported,
+                "a renderer window alone cannot supply the Magnifier UI owner");
     });
     test("optional view signals do not disable touchpad gesture suppression", [] {
         for (unsigned index : {4, 5}) {
@@ -703,8 +714,15 @@ int main() {
             require(plan.supported && (plan.capabilities & compatibility::GateSwipe) && !(plan.capabilities & compatibility::GateVisibility),
                     "one missing visibility signal disables the whole gesture gate");
         }
-        for (unsigned index : {0, 1, 2, 3}) require(!compatibility::gatePlan(63 & ~compatibility::symbol(index), true).supported,
-                "an incomplete gesture group was accepted");
+        for (unsigned index : {0, 1, 2, 3}) {
+            const auto incompleteSwipe = 63 & ~compatibility::symbol(index);
+            const auto observer = compatibility::gatePlan(incompleteSwipe, true);
+            require(observer.supported && (observer.capabilities & compatibility::GateVisibility) &&
+                    !(observer.capabilities & compatibility::GateSwipe),
+                    "an incomplete gesture group must leave Task View observation available and native gestures untouched");
+            require(!compatibility::gatePlan(incompleteSwipe & ~compatibility::symbol(4), true).supported,
+                    "desktop telemetry alone cannot replace either complete capability group");
+        }
         require(!compatibility::overviewAllowed(0, compatibility::GateVisibility) &&
                 !compatibility::overviewAllowed(compatibility::NativeViewportRestore, compatibility::GateSwipe),
                 "overview cannot restore level and position with an incomplete capability set");

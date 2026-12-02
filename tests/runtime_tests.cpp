@@ -36,6 +36,10 @@ BOOL WINAPI registerMenuKey(HWND, int id, UINT modifiers, UINT vk) {
 }
 pinch::Config savedMenu;
 bool saveTestMenu(quick_menu::Command command) {
+    if (command == quick_menu::Command::ToggleWindowsControls) {
+        savedMenu.keyboardInterop = !savedMenu.keyboardInterop;
+        return true;
+    }
     if (command == quick_menu::Command::ToggleReading) {
         savedMenu.disableReading = !savedMenu.disableReading;
         return true;
@@ -211,6 +215,35 @@ int wmain(int argc, wchar_t** argv) {
                     std::wstring(readingLabel).find(L"Windows") != std::wstring::npos,
                     "an unsupported live reader is labelled as Windows-controlled and cannot be toggled");
             DestroyMenu(menu);
+            bridge::Record state{};
+            state.nativeCaps = compatibility::NativeCore | compatibility::NativePointerGuard;
+            state.gateCaps = compatibility::GateVisibility;
+            const auto support = runtime::activeSupport(&state, true, true);
+            require(!support.threeFingerGate && support.pinchPointerGuard,
+                    "shell visibility alone cannot advertise pinch filtering");
+            menu = runtime::QuickMenu::build(config, spanish, true, true, true, 2, true, support);
+            HMENU status = GetSubMenu(menu, 11);
+            wchar_t row[96]{};
+            GetMenuStringW(status, 1, row, ARRAYSIZE(row), MF_BYPOSITION);
+            require(GetMenuItemCount(status) == 4 && std::wstring(row).find(L"Windows") != std::wstring::npos,
+                    "compatibility menu exposes the Windows gesture fallback");
+            DestroyMenu(menu);
+            auto nativeMode = config;
+            nativeMode.keyboardInterop = false;
+            menu = runtime::QuickMenu::build(nativeMode, spanish, false, true, true, 2, false, support);
+            const UINT modeState = GetMenuState(GetSubMenu(menu, 11), id(Command::ToggleWindowsControls), MF_BYCOMMAND);
+            wchar_t trackingLabel[96]{};
+            GetMenuStringW(GetSubMenu(menu, 11), 2, trackingLabel, ARRAYSIZE(trackingLabel), MF_BYPOSITION);
+            require(modeState != UINT(-1) && (modeState & MF_CHECKED) && !(modeState & MF_GRAYED) &&
+                    (GetMenuState(menu, id(Command::ToggleTouchpad), MF_BYCOMMAND) & MF_GRAYED) &&
+                    std::wstring(trackingLabel).find(L"Windows") != std::wstring::npos,
+                    "the Windows-only menu can always be switched off and shows inactive custom controls");
+            DestroyMenu(menu);
+            state.gateCaps = compatibility::GateSwipe;
+            const auto stopped = runtime::activeSupport(&state, false, false);
+            require(!stopped.threeFingerGate && !stopped.pinchPointerGuard &&
+                    runtime::activeSupport(&state, true, false).threeFingerGate,
+                    "a stopped owner cannot advertise stale capabilities");
         }
     }
     {
@@ -305,6 +338,26 @@ int wmain(int argc, wchar_t** argv) {
                 record.requestedSequence == sequence, "translated contacts refresh pointer protection without new zoom targets");
         runtime::HostTestAccess::frame(host, pinchDevice, {}, 4864);
         require(!record.down && !record.pinchFrameTime, "lifting releases the stationary pinch guard");
+    }
+    {
+        pinch::Config config; config.keyboardStep = 50;
+        HostFixture fixture(1, {2.35, 40, 30}, config);
+        auto& host = fixture.host; auto& state = fixture.record;
+        runtime::HostTestAccess::nativeBackend(host, state);
+        runtime::HostTestAccess::menuSettings(host);
+        runtime::HostTestAccess::input(host, 120, state.inputRevision, 1000);
+        state.pendingCommand = 3; state.requestedSequence = 9; state.startAtNormal = 1;
+        state.typingAt = 1001; state.typingWindow = 1234;
+        runtime::HostTestAccess::menu(host, quick_menu::Command::ToggleWindowsControls, 1002);
+        require(state.windowsControlsOnly && !state.controlEnabled && !state.wheelEnabled && !state.enabled &&
+                !state.keyboardStep && !state.pendingCommand && state.appliedSequence == 9 && !state.startAtNormal &&
+                !runtime::HostTestAccess::active(host) && !state.typingAt && !state.typingWindow && state.nativeLevel == 23500,
+                "Windows-only handoff cancels stale actions, releases mouse/touchpad and leaves 235 percent intact");
+        state.nativeLevel = 27000; // Windows owns the level while managed controls are off.
+        runtime::HostTestAccess::menu(host, quick_menu::Command::ToggleWindowsControls, 1004);
+        require(!state.windowsControlsOnly && state.controlEnabled && state.wheelEnabled && state.enabled &&
+                state.keyboardStep == 50 && !state.pendingCommand && state.nativeLevel == 27000,
+                "the same menu restores custom input and its saved step without resetting zoom");
     }
     {
         pinch::Config config; config.touchpadControls = false;

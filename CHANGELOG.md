@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.0 — 2026-12-02
+
+- While ordinary keys are typed into the same focused control, the mouse integration can briefly suppress Magnifier's synthetic pointer movements and clipping requests that would move the pointer. Real pointer movement, switching controls and command shortcuts release protection. This also covers printable keys in web editors that do not expose a Win32 caret. Windhawk has an opt-out.
+- The **Compatibility** submenu shows which integrations are active. **Use Windows controls only** hands control back to Magnifier without resetting the current zoom. The menu remains available to switch back.
+- Missing shell swipe symbols can leave Task View observation active. A verified Magnifier UI window can recover an existing full-screen session when the renderer window procedure is unavailable. The diagnostic JSON reports compatibility per component.
+- Added an opt-in typing fixture, a passive viewport movement diagnostic, a Spanish quick-start guide and a GitHub issue template.
+
 ## 3.0.0 — 2026-12-02
 
 - Open a native Windows quick menu with Win + Alt + M, or Win + Ctrl + Alt + M if the first shortcut is occupied. Adjust zoom, mouse, touchpad, point reading, border and keyboard increments. The numeric keypad still requires the Windows key. Menu preferences belong to the signed-in user and can be reset to the Windhawk values.
