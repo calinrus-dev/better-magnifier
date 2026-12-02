@@ -27,6 +27,24 @@ BOOL WINAPI querySession(HANDLE, DWORD, WTS_INFO_CLASS, LPWSTR* data, DWORD* byt
 }
 void WINAPI freeSession(PVOID) {}
 
+std::vector<UINT> menuRegistrations;
+int freeShortcut = 1;
+BOOL WINAPI registerMenuKey(HWND, int id, UINT modifiers, UINT vk) {
+    if (id != runtime::kMenuHotkey || vk != 'M') return FALSE;
+    menuRegistrations.push_back(modifiers);
+    return static_cast<int>(menuRegistrations.size()) == freeShortcut;
+}
+pinch::Config savedMenu;
+bool saveTestMenu(quick_menu::Command command) {
+    if (command == quick_menu::Command::ToggleReading) {
+        savedMenu.disableReading = !savedMenu.disableReading;
+        return true;
+    }
+    if (command != quick_menu::Command::BorderBlue) return false;
+    savedMenu.menuBorder = 2;
+    return true;
+}
+
 std::vector<std::uintptr_t> windowList{1, 2, 3};
 HWND foreground = reinterpret_cast<HWND>(1), requestedWindow = nullptr;
 unsigned windowRequests = 0;
@@ -64,6 +82,15 @@ struct WindowSwitcherTestAccess {
     }
 };
 struct HostTestAccess {
+    static bool menuZoomAvailable(Host& host) { return host.menuZoomAvailable(); }
+    static int menuShortcut() { return Host::registerMenuShortcut(nullptr, registerMenuKey); }
+    static void menu(Host& host, quick_menu::Command command, ULONGLONG now) { host.chooseMenu(command, now); }
+    static int border(Host& host) { return host.config_.menuBorder; }
+    static void menuSettings(Host& host) {
+        savedMenu = host.config_;
+        host.readSettings_ = []() { return savedMenu; };
+        host.writeMenu_ = saveTestMenu;
+    }
     static void prepare(Host& host, bridge::Record& record) {
         host.bridge_.useTestRecord(&record);
         host.activity_.snapshot(true, true); host.sessionActive_ = true;
@@ -146,6 +173,140 @@ int wmain(int argc, wchar_t** argv) {
         ++checks;
     };
     {
+        using quick_menu::Command;
+        const auto id = [](Command command) { return static_cast<UINT>(command); };
+        constexpr UINT primary = MOD_WIN | MOD_ALT | MOD_NOREPEAT;
+        for (int candidate = 1; candidate <= 3; ++candidate) {
+            menuRegistrations.clear(); freeShortcut = candidate;
+            require(runtime::HostTestAccess::menuShortcut() == candidate &&
+                    menuRegistrations == (candidate == 1 ? std::vector<UINT>{primary} : std::vector<UINT>{primary, primary | MOD_CONTROL}),
+                    "menu only registers the two no-repeat Win+M chords and detects conflicts");
+        }
+        pinch::Config config;
+        config.menuBorder = 2; config.keyboardStep = 25; config.touchpadControls = false; config.disableReading = false;
+        for (bool spanish : {false, true}) {
+            HMENU menu = runtime::QuickMenu::build(config, spanish, true, false, true, 2);
+            require(menu && IsMenu(menu), "the menu builds as a native HMENU on demand");
+            wchar_t zoomLabel[64]{};
+            GetMenuStringW(menu, id(Command::ZoomIn), zoomLabel, ARRAYSIZE(zoomLabel), MF_BYCOMMAND);
+            require(std::wstring(zoomLabel) == (spanish ? L"&Acercar" : L"Zoom &in"),
+                    "accessible menu strings use the selected Windows UI language");
+            require(!(GetMenuState(menu, id(Command::ZoomIn), MF_BYCOMMAND) & MF_GRAYED) &&
+                     (GetMenuState(menu, id(Command::ZoomOut), MF_BYCOMMAND) & MF_GRAYED),
+                    "a closed Magnifier exposes startup zoom and disables operations requiring a live native view");
+            require((GetMenuState(menu, id(Command::ToggleReading), MF_BYCOMMAND) & MF_CHECKED) &&
+                    !(GetMenuState(menu, id(Command::ToggleTouchpad), MF_BYCOMMAND) & MF_CHECKED),
+                    "checkboxes expose permitted reading and touchpad preferences");
+            require((GetMenuState(GetSubMenu(menu, 7), id(Command::BorderBlue), MF_BYCOMMAND) & MF_CHECKED) &&
+                    (GetMenuState(GetSubMenu(menu, 8), id(Command::Keyboard25), MF_BYCOMMAND) & MF_CHECKED),
+                    "native radio groups show the effective border and keyboard increment");
+            DestroyMenu(menu);
+            auto blocked = config;
+            blocked.disableReading = true;
+            menu = runtime::QuickMenu::build(blocked, spanish, true, true, true, 2, false);
+            const UINT readFlags = GetMenuState(menu, id(Command::ToggleReading), MF_BYCOMMAND);
+            wchar_t readingLabel[96]{};
+            GetMenuStringW(menu, id(Command::ToggleReading), readingLabel, ARRAYSIZE(readingLabel), MF_BYCOMMAND);
+            require(readFlags != UINT(-1) && (readFlags & MF_GRAYED) && (readFlags & MF_CHECKED) &&
+                    std::wstring(readingLabel).find(L"Windows") != std::wstring::npos,
+                    "an unsupported live reader is labelled as Windows-controlled and cannot be toggled");
+            DestroyMenu(menu);
+        }
+    }
+    {
+        using quick_menu::Command;
+        HostFixture fixture(1);
+        auto& host = fixture.host; auto& state = fixture.record;
+        runtime::HostTestAccess::nativeBackend(host, state);
+        runtime::HostTestAccess::menu(host, Command::ZoomIn, 1000);
+        require(state.pendingCommand == 1 && !state.requestedSequence, "zoom-in selects the native Magnifier increment");
+        runtime::HostTestAccess::menu(host, Command::ZoomOut, 1001);
+        require(state.pendingCommand == 2, "zoom-out selects the native Magnifier decrement");
+        runtime::HostTestAccess::menu(host, Command::ZoomReset, 1002);
+        require(state.pendingCommand == 3, "menu reset routes through the native 100 percent command");
+        state.pendingCommand = 0; state.nativeViewMode = 3;
+        runtime::HostTestAccess::menu(host, Command::ZoomIn, 1003);
+        state.nativeViewMode = 1;
+        runtime::HostTestAccess::menu(host, Command::ZoomOut, 1004);
+        require(!state.pendingCommand, "lens and docked modes keep their native controls");
+        state.magnifierPid = 0; state.magnifierReady = 0;
+        require(runtime::HostTestAccess::menuZoomAvailable(host),
+                "docked mode left by a closed Magnifier cannot disable the next startup");
+        state.nativeViewMode = 3;
+        require(runtime::HostTestAccess::menuZoomAvailable(host),
+                "lens mode left by a closed Magnifier cannot disable the next startup");
+    }
+    {
+        using quick_menu::Command;
+        HostFixture fixture(2);
+        auto& host = fixture.host; auto& state = fixture.record;
+        runtime::HostTestAccess::menuSettings(host);
+        runtime::HostTestAccess::input(host, 120, state.inputRevision, 1000);
+        const LONG epoch = state.inputRevision;
+        runtime::HostTestAccess::menu(host, Command::BorderBlue, 1001);
+        require(runtime::HostTestAccess::border(host) == 2 && state.inputRevision == epoch &&
+                runtime::HostTestAccess::active(host), "applying a border preference preserves input ownership and wheel motion");
+        state.readingReady = 0;
+        runtime::HostTestAccess::menu(host, Command::ToggleReading, 1002);
+        require(savedMenu.disableReading, "a reader losing support while the menu is open cannot change the saved preference");
+        state.readingReady = 1;
+        runtime::HostTestAccess::menu(host, Command::ToggleReading, 1003);
+        require(!savedMenu.disableReading, "a supported live reader accepts its menu preference");
+        state.magnifierPid = 0; state.magnifierReady = 0; state.readingReady = 0;
+        runtime::HostTestAccess::menu(host, Command::ToggleReading, 1004);
+        require(savedMenu.disableReading, "the reader preference can be selected before the next Magnifier session");
+    }
+    {
+        using quick_menu::Command;
+        HostFixture fixture(3);
+        auto& host = fixture.host; auto& state = fixture.record;
+        state.magnifierReady = 0;
+        runtime::HostTestAccess::menu(host, Command::ZoomIn, 1000);
+        state.magnifierReady = 1;
+        runtime::HostTestAccess::tick(host, 1016);
+        require(state.pendingCommand == 1, "cold zoom-in delivers one native increment when Magnifier becomes ready");
+        state.pendingCommand = 0;
+        runtime::HostTestAccess::tick(host, 1032);
+        require(!state.pendingCommand, "startup cannot replay the menu increment");
+        state.magnifierReady = 0;
+        runtime::HostTestAccess::menu(host, Command::ZoomIn, 1100);
+        runtime::HostTestAccess::lock(host);
+        runtime::HostTestAccess::unlock(host);
+        state.magnifierReady = 1;
+        runtime::HostTestAccess::tick(host, 1116);
+        require(!state.pendingCommand, "session lock cancels startup zoom before the new native view arrives");
+        state.magnifierReady = 0;
+        runtime::HostTestAccess::menu(host, Command::ZoomIn, 1200);
+        state.nativeViewMode = 3; state.magnifierReady = 1;
+        runtime::HostTestAccess::tick(host, 1216);
+        state.nativeViewMode = 2;
+        runtime::HostTestAccess::tick(host, 1232);
+        require(!state.pendingCommand, "a new owner in lens mode cancels startup without replay on returning to fullscreen");
+    }
+    {
+        HostFixture fixture(1);
+        auto& host = fixture.host; auto& record = fixture.record;
+        record.gateReady = 1; record.shellPid = static_cast<LONG>(GetCurrentProcessId());
+        runtime::HostTestAccess::nativeBackend(host, record);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1), 1000);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1008);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.2), 1016);
+        const LONG sequence = record.requestedSequence;
+        require(sequence > 0, "intentional pinch publishes the starting target");
+        for (unsigned frame = 1; frame <= 480; ++frame) {
+            auto contacts = pinchContacts(1.2 + 0.004 * std::sin(frame * 1.57));
+            for (auto& contact : contacts) {
+                contact.point.x += frame / 40.0;
+                contact.point.y -= frame / 80.0;
+            }
+            runtime::HostTestAccess::frame(host, pinchDevice, contacts, 1016 + frame * 8);
+        }
+        require(record.down && record.pinchFrameTime == 4856 && record.phase == static_cast<LONG>(pinch::Phase::Pinch) &&
+                record.requestedSequence == sequence, "translated contacts refresh pointer protection without new zoom targets");
+        runtime::HostTestAccess::frame(host, pinchDevice, {}, 4864);
+        require(!record.down && !record.pinchFrameTime, "lifting releases the stationary pinch guard");
+    }
+    {
         pinch::Config config; config.touchpadControls = false;
         HostFixture fixture(1, {1, 0, 0}, config);
         runtime::HostTestAccess::nativeBackend(fixture.host, fixture.record);
@@ -169,9 +330,10 @@ int wmain(int argc, wchar_t** argv) {
         runtime::HostTestAccess::toggleZoom(fixture.host, 1000);
         runtime::HostTestAccess::input(fixture.host, 120, fixture.record.inputRevision, 1000);
         require(fixture.record.controlEnabled && fixture.record.instantSwitch &&
-                    !fixture.record.wheelEnabled && !fixture.record.disableReading &&
+                    !fixture.record.wheelEnabled && fixture.record.disableReading &&
                     !fixture.record.zoomModeActive && !runtime::HostTestAccess::active(fixture.host),
-                "mouse opt-out leaves touchpad and core available without mouse shortcuts");
+                "mouse opt-out preserves touchpad, core and independently configured native reading suppression");
+        require(fixture.record.menuBorder == config.menuBorder + 1, "host publishes the configured border for Magnifier");
         fixture.record.nativeLevel = 14000;
         runtime::HostTestAccess::tick(fixture.host, 1016);
         require(fixture.record.zoomModeActive && fixture.record.nativeLevel == 14000,

@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         2.0.0
+// @version         3.0.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -32,6 +32,10 @@ Returning to 100% by pinching turns the mode off. The wheel stays armed at
 toggle it without changing the current scale. In this mode the main wheel
 zooms, its click resets, and the side wheel scrolls vertically. Win+plus/minus
 also works with the numeric keypad. Use WGC to share at normal scale.
+
+Open the native quick menu with Win+Alt+M (Win+Ctrl+Alt+M if already taken).
+Choose mouse, touchpad, point reading, keyboard increments or the border.
+Menu choices are saved for the current Windows user.
 
 Ctrl+Alt+wheel switches windows. The mouse profile is configurable.
 Two-finger app zoom and Windows three/four-finger swipe settings are untouched.
@@ -165,6 +169,14 @@ https://github.com/calinrus-dev/better-magnifier
 #include <span>
 #include <utility>
 #include <vector>
+
+namespace quick_menu {
+enum class Command : unsigned {
+    ZoomIn = 1, ZoomOut, ZoomReset, ToggleMouse, ToggleTouchpad, ToggleReading,
+    BorderOff, BorderRed, BorderBlue, BorderYellow, KeyboardSystem, Keyboard10,
+    Keyboard25, Keyboard50, WindowsSettings, ResetPreferences
+};
+}
 
 namespace pinch {
 
@@ -310,6 +322,7 @@ struct Config {
     bool instantHorizontalSwitch = true;
     bool normalZoomInOverview = true;
     int keyboardStep = 0;
+    int menuBorder = 1; // 0 off, 1 red, 2 blue, 3 yellow.
     int keyboardHoldMultiplier = 2;
 
     bool managesZoom() const { return enabled && !observeOnly && keyboardInterop; }
@@ -346,8 +359,13 @@ struct Decision {
 
 inline double wheelZoomLevel(double base, int delta, int step, double maximum) {
     const double cap = std::clamp(maximum, 1.0, 16.0);
+    // Standard wheel notches have an exact multiplicative step. High-resolution
+    // and coalesced deltas still use the fractional logarithmic response.
+    const double gain = std::clamp(step, 1, 100) / 100.0;
+    if (delta == 120) return std::clamp(std::min(base, cap) * (1 + gain), 1.0, cap);
+    if (delta == -120) return std::clamp(std::min(base, cap) / (1 + gain), 1.0, cap);
     const double upper = std::log(cap);
-    const double notch = std::log1p(std::clamp(step, 1, 100) / 100.0);
+    const double notch = std::log1p(gain);
     const double target = std::log(std::min(base, cap)) + delta / 120.0 * notch;
     return target <= 0 ? 1 : target >= upper ? cap : std::exp(target);
 }
@@ -359,6 +377,8 @@ class Recognizer {
     double radius_ = 0;
     double zoom_ = 1;
     double previousScale_ = 1;
+    double acceptedScale_ = 1;
+    bool expanding_ = false;
     double velocity_ = 0;
     bool hasVelocity_ = false;
     std::uint64_t lastTime_ = 0;
@@ -437,7 +457,8 @@ public:
             phase_ = Phase::Rejected;
             return {phase_, std::nullopt, false, false, radius};
         }
-        const double scaleDelta = std::log(scale / previousScale_);
+        const double previous = previousScale_;
+        const double scaleDelta = std::log(scale / previous);
         if (std::abs(scaleDelta) > 0.5) {
             phase_ = Phase::Rejected;
             return {phase_, std::nullopt, false, false, radius};
@@ -461,14 +482,28 @@ public:
         if (phase_ != Phase::Pinch) {
             return {phase_, std::nullopt, false, false, radius};
         }
+        // HID coordinates are millimetres. Keep fine travel relative to the
+        // last accepted radius so sub-threshold motion accumulates without drift.
+        const bool expanding = began ? scale > 1 : scale > acceptedScale_;
+        // A reversal must also clear the peak-to-peak noise when the last
+        // accepted sample was already at one edge of a +/-0.06 mm fluctuation.
+        const double noiseRadiusMm = expanding == expanding_ ? 0.10 : 0.125;
+        const bool stationary = !began && std::abs(radius - acceptedScale_ * radius_) < noiseRadiusMm;
         double boost = 1;
         if (!began && elapsedMs > 0 && elapsedMs <= 150) {
-            const double speed = std::abs(scaleDelta) * 1000 / elapsedMs;
-            velocity_ = hasVelocity_ ? velocity_ + (speed - velocity_) * (1 - std::exp(-elapsedMs / 35.0)) : speed;
+            const double speed = stationary ? 0 : std::abs(scaleDelta) * 1000 / elapsedMs;
+            if (speed != velocity_) {
+                velocity_ = hasVelocity_ ? velocity_ + (speed - velocity_) * (1 - std::exp(-elapsedMs / 35.0)) : speed;
+            }
             hasVelocity_ = true;
             boost += config.acceleration * std::clamp((velocity_ - 0.4) / 1.6, 0.0, 1.0);
         }
-        const double delta = began ? 0 : scaleDelta * (config.invertPinch ? -1 : 1);
+        if (stationary) return {phase_, std::nullopt, false, false, radius};
+        double acceptedDelta = 0;
+        if (!began) acceptedDelta = acceptedScale_ == previous ? scaleDelta : std::log(scale / acceptedScale_);
+        acceptedScale_ = scale;
+        expanding_ = expanding;
+        const double delta = acceptedDelta * (config.invertPinch ? -1 : 1);
         // Integrate from the clamped value so reversing at 100% or the maximum
         // responds on the very next frame instead of traversing a dead zone.
         zoom_ = std::clamp(zoom_ * std::exp(delta * config.sensitivity * boost), 1.0, config.maxZoom);
@@ -791,6 +826,45 @@ public:
 
 }  // namespace pinch
 
+namespace menu_settings {
+enum class Field { Mouse, Touchpad, DisableReading, Border, KeyboardStep };
+
+template<typename Store>
+void apply(pinch::Config& config, const Store& store) {
+    const auto applyToggle = [&](Field field, bool& target) {
+        const int value = store.read(field);
+        if (value == 0 || value == 1) target = value != 0;
+    };
+    applyToggle(Field::Mouse, config.mouseControls);
+    applyToggle(Field::Touchpad, config.touchpadControls);
+    applyToggle(Field::DisableReading, config.disableReading);
+    const int border = store.read(Field::Border);
+    if (border >= 0 && border <= 3) config.menuBorder = border;
+    const int step = store.read(Field::KeyboardStep);
+    if (step == 0 || step == 10 || step == 25 || step == 50) config.keyboardStep = step;
+}
+
+template<typename Store>
+bool save(quick_menu::Command command, const pinch::Config& current, Store& store) {
+    using enum quick_menu::Command;
+    switch (command) {
+        case ToggleMouse: return store.write(Field::Mouse, !current.mouseControls);
+        case ToggleTouchpad: return store.write(Field::Touchpad, !current.touchpadControls);
+        case ToggleReading: return store.write(Field::DisableReading, !current.disableReading);
+        case BorderOff: return store.write(Field::Border, 0);
+        case BorderRed: return store.write(Field::Border, 1);
+        case BorderBlue: return store.write(Field::Border, 2);
+        case BorderYellow: return store.write(Field::Border, 3);
+        case KeyboardSystem: return store.write(Field::KeyboardStep, 0);
+        case Keyboard10: return store.write(Field::KeyboardStep, 10);
+        case Keyboard25: return store.write(Field::KeyboardStep, 25);
+        case Keyboard50: return store.write(Field::KeyboardStep, 50);
+        case ResetPreferences: return store.clear();
+        default: return false;
+    }
+}
+}  // namespace menu_settings
+
 // Capability planning is pure. Resolving optional symbols never weakens the
 // required native ABI or consumes an input when its complete backend is absent.
 namespace compatibility {
@@ -875,6 +949,33 @@ constexpr bool overviewAllowed(std::uint32_t native, std::uint32_t gate) {
 #ifndef PINCH_ZOOM_STANDALONE
 #include <windhawk_utils.h>
 #endif
+
+namespace menu_settings {
+struct UserStore {
+    static constexpr wchar_t path[] = L"Software\\BetterMagnifier\\QuickMenu";
+    static constexpr const wchar_t* names[] = {L"MouseControls", L"TouchpadControls", L"DisableReading", L"Border", L"KeyboardStep"};
+
+    int read(Field field) const {
+        DWORD value = 0, bytes = sizeof(value);
+        const auto status = RegGetValueW(HKEY_CURRENT_USER, path, names[static_cast<int>(field)],
+                                         RRF_RT_REG_DWORD, nullptr, &value, &bytes);
+        return status == ERROR_SUCCESS && value <= INT_MAX ? static_cast<int>(value) : -1;
+    }
+    bool write(Field field, int value) {
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return false;
+        const DWORD data = static_cast<DWORD>(value);
+        const auto status = RegSetValueExW(key, names[static_cast<int>(field)], 0, REG_DWORD,
+                                           reinterpret_cast<const BYTE*>(&data), sizeof(data));
+        RegCloseKey(key);
+        return status == ERROR_SUCCESS;
+    }
+    bool clear() {
+        const auto status = RegDeleteKeyW(HKEY_CURRENT_USER, path);
+        return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND;
+    }
+};
+}  // namespace menu_settings
 
 // Offline profiles are tied to the loaded image's exact CodeView GUID/age,
 // PE timestamp and image size. Never reuse offsets after an identity change.
@@ -1130,8 +1231,10 @@ struct alignas(8) Record {
     volatile LONG windowSwitchDeferredFailed;
     volatile LONG zoomModeActive;
     volatile LONG requestWriting;
+    volatile LONG menuBorder; // Former alignment padding. Zero means no published appearance, 1..4 encode off/red/blue/yellow.
     volatile LONG64 pinchFrameTime;
 };
+static_assert(sizeof(Record) == 328 && offsetof(Record, menuBorder) == 316 && offsetof(Record, pinchFrameTime) == 320);
 inline bool pinchDown(const Record& record) {
     return record.down && record.phase == static_cast<LONG>(pinch::Phase::Pinch);
 }
@@ -1254,7 +1357,8 @@ public:
         InterlockedExchange(&record_->hideUi, config.hideMagnifier ? 1 : 0);
         InterlockedExchange(&record_->winWheel, mouseEnabled && config.winWheel);
         InterlockedExchange(&record_->wheelWindowSwitch, mouseEnabled && config.wheelWindowSwitch);
-        InterlockedExchange(&record_->disableReading, mouseEnabled && config.disableReading);
+        InterlockedExchange(&record_->disableReading, zoomEnabled && config.disableReading);
+        InterlockedExchange(&record_->menuBorder, config.menuBorder + 1);
         InterlockedExchange(&record_->instantSwitch, config.touchpadControls && zoomEnabled && config.instantHorizontalSwitch);
         InterlockedExchange(&record_->normalInOverview, config.normalZoomInOverview ? 1 : 0);
         InterlockedExchange(&record_->keyboardStep, config.keyboardStep);
@@ -1419,12 +1523,15 @@ constexpr UINT kStopMessage = WM_APP + 1;
 constexpr UINT kSettingsMessage = WM_APP + 2;
 constexpr UINT kWheelMessage = WM_APP + 3;
 constexpr UINT kMouseActionMessage = WM_APP + 4;
+constexpr UINT kShowQuickMenu = WM_APP + 5;
+constexpr UINT kQueryQuickMenuHotkey = WM_APP + 6;
 constexpr WPARAM kToggleZoomAction = 4;
 constexpr WPARAM kExitZoomAction = 5;
 constexpr WPARAM kResetArmedZoomAction = 6;
 constexpr UINT_PTR kTimer = 1;
 constexpr int kResetHotkey = 1;
 constexpr int kPauseHotkey = 2;
+constexpr int kMenuHotkey = 3;
 constexpr wchar_t kClassName[] = L"WindhawkKdePinchZoom_0_1";
 
 void log(const wchar_t* message) {
@@ -2833,12 +2940,156 @@ public:
     ~MouseInputBroker() { stop(); }
 };
 
+// The system's menu loop belongs to a short-lived UI thread. The host keeps
+// pumping HID, render timers and session notifications until the menu closes.
+class QuickMenu {
+    using Command = quick_menu::Command;
+    HANDLE thread_ = nullptr;
+    std::atomic<HWND> owner_{nullptr};
+    std::atomic<bool> cancelled_{false};
+    pinch::Config config_;
+    bool canZoom_ = false, nativeReady_ = false, preferences_ = false, readingAvailable_ = false;
+    int shortcut_ = 0;
+    static DWORD WINAPI run(void* self) { return static_cast<QuickMenu*>(self)->popup(); }
+
+    DWORD popup() {
+        const bool spanish = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
+        const HMENU menu = build(config_, spanish, canZoom_, nativeReady_, preferences_, shortcut_, readingAvailable_);
+        if (!menu) return 0;
+        POINT point{};
+        GetCursorPos(&point);
+        const HWND previous = GetForegroundWindow();
+        const HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"STATIC", L"Better Magnifier",
+            WS_POPUP, point.x, point.y, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        DWORD selected = 0;
+        if (owner) {
+            owner_.store(owner);
+            if (!cancelled_.load()) {
+                SetLayeredWindowAttributes(owner, 0, 0, LWA_ALPHA);
+                ShowWindow(owner, SW_SHOWNOACTIVATE);
+                if (SetForegroundWindow(owner) && !cancelled_.load()) {
+                    const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+                    selected = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | alignment,
+                                                point.x, point.y, owner, nullptr);
+                    PostMessageW(owner, WM_NULL, 0, 0);
+                }
+                // A click in another application already chose a new foreground.
+                if (!cancelled_.load() && GetForegroundWindow() == owner && IsWindow(previous))
+                    SetForegroundWindow(previous);
+            }
+            owner_.store(nullptr);
+            DestroyWindow(owner);
+        }
+        DestroyMenu(menu);
+        return selected;
+    }
+public:
+    static HMENU build(const pinch::Config& config, bool spanish, bool canZoom, bool nativeReady,
+                       bool preferences, int shortcut, bool readingAvailable = true) {
+        const auto label = [spanish](const wchar_t* en, const wchar_t* es) { return spanish ? es : en; };
+        const HMENU root = CreatePopupMenu();
+        if (!root) return nullptr;
+        bool ok = true;
+        const auto group = [&](const wchar_t* title) {
+            HMENU sub = CreatePopupMenu();
+            if (sub && AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), title)) return sub;
+            if (sub) DestroyMenu(sub);
+            ok = false;
+            return HMENU{};
+        };
+        const auto item = [&](HMENU parent, Command command, const wchar_t* title, bool enabled = true, bool checked = false) {
+            if (!AppendMenuW(parent, MF_STRING | (enabled ? 0 : MF_GRAYED) | (checked ? MF_CHECKED : 0),
+                             static_cast<UINT>(command), title)) ok = false;
+        };
+        item(root, Command::ZoomIn, label(L"Zoom &in", L"&Acercar"), canZoom);
+        item(root, Command::ZoomOut, label(L"Zoom &out", L"A&lejar"), canZoom && nativeReady);
+        item(root, Command::ZoomReset, label(L"Reset to &100%", L"Volver al &100 %"), canZoom && nativeReady);
+        AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        item(root, Command::ToggleMouse, label(L"&Mouse controls (wheel and buttons)", L"&Ratón (rueda y botones)"),
+             preferences, config.mouseControls);
+        item(root, Command::ToggleTouchpad, label(L"&Touchpad gestures", L"&Gestos del panel táctil"),
+             preferences, config.touchpadControls);
+        const wchar_t* readingLabel = readingAvailable
+            ? label(L"Allow Magnifier to read from the &pointer", L"Permitir &lectura desde el puntero")
+            : label(L"Windows controls pointer reading", L"Windows controla la lectura desde el puntero");
+        item(root, Command::ToggleReading, readingLabel, preferences && readingAvailable, !readingAvailable || !config.disableReading);
+        const HMENU border = group(label(L"Zoom &border", L"&Borde del zoom"));
+        item(border, Command::BorderOff, label(L"&Off", L"&Desactivado"), preferences);
+        item(border, Command::BorderRed, label(L"&Red", L"&Rojo"), preferences);
+        item(border, Command::BorderBlue, label(L"&Blue", L"&Azul"), preferences);
+        item(border, Command::BorderYellow, label(L"&Yellow", L"A&marillo"), preferences);
+        CheckMenuRadioItem(border, 0, 3, std::clamp(config.menuBorder, 0, 3), MF_BYPOSITION);
+        const HMENU steps = group(label(L"&Keyboard zoom increment", L"&Incremento del zoom con teclado"));
+        item(steps, Command::KeyboardSystem, label(L"&Windows setting", L"Valor de &Windows"), preferences);
+        item(steps, Command::Keyboard10, L"1&0 %", preferences);
+        item(steps, Command::Keyboard25, L"&25 %", preferences);
+        item(steps, Command::Keyboard50, L"&50 %", preferences);
+        const std::array<int, 4> increments{0, 10, 25, 50};
+        const auto current = std::find(increments.begin(), increments.end(), config.keyboardStep);
+        if (current != increments.end()) CheckMenuRadioItem(steps, 0, 3, static_cast<UINT>(current - increments.begin()), MF_BYPOSITION);
+        AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        const HMENU help = group(label(L"&Shortcuts", L"A&tajos"));
+        const auto hint = [&](const wchar_t* title) {
+            // Readable with arrow keys and a screen reader. Selecting a hint dismisses the menu.
+            if (!AppendMenuW(help, MF_STRING, 0x100, title)) ok = false;
+        };
+        if (shortcut == 1) hint(label(L"Quick menu: Win+Alt+M", L"Minimenú: Win+Alt+M"));
+        if (shortcut == 2) hint(label(L"Quick menu: Win+Ctrl+Alt+M", L"Minimenú: Win+Ctrl+Alt+M"));
+        hint(label(L"Zoom: Win + plus/minus (including numpad)", L"Zoom: Win + más/menos (incluido el teclado numérico)"));
+        hint(label(L"Close Magnifier: Win+Esc", L"Cerrar la Lupa: Win+Esc"));
+        hint(label(L"Start/pause reading: Ctrl+Alt+Enter (default)", L"Iniciar/pausar lectura: Ctrl+Alt+Intro (predeterminado)"));
+        hint(label(L"Full screen: Ctrl+Alt+F", L"Pantalla completa: Ctrl+Alt+F"));
+        hint(label(L"Lens: Ctrl+Alt+L", L"Lente: Ctrl+Alt+L"));
+        hint(label(L"Docked: Ctrl+Alt+D", L"Acoplada: Ctrl+Alt+D"));
+        item(root, Command::WindowsSettings, label(L"Magnifier &settings and views…", L"&Ajustes y vistas de la Lupa…"));
+        item(root, Command::ResetPreferences, label(L"Restore Windhawk settings",
+             L"Volver a los ajustes de Windhawk"), preferences);
+        if (ok) return root;
+        DestroyMenu(root);
+        return nullptr;
+    }
+    HANDLE thread() const { return thread_; }
+    bool open(const pinch::Config& config, bool zoom, bool ready, bool preferences, int shortcut, bool readingAvailable) {
+        if (thread_) return false;
+        config_ = config;
+        canZoom_ = zoom; nativeReady_ = ready; preferences_ = preferences; shortcut_ = shortcut;
+        readingAvailable_ = readingAvailable;
+        cancelled_.store(false);
+        thread_ = CreateThread(nullptr, 0, run, this, 0, nullptr);
+        return thread_ != nullptr;
+    }
+    void cancel() {
+        cancelled_.store(true);
+        if (const HWND owner = owner_.load()) PostMessageW(owner, WM_CANCELMODE, 0, 0);
+    }
+    std::optional<Command> finish() {
+        DWORD choice = 0;
+        GetExitCodeThread(thread_, &choice);
+        CloseHandle(std::exchange(thread_, nullptr));
+        if (cancelled_.load() || choice < static_cast<UINT>(Command::ZoomIn) ||
+            choice > static_cast<UINT>(Command::ResetPreferences)) return std::nullopt;
+        return static_cast<Command>(choice);
+    }
+    ~QuickMenu() {
+        if (thread_) {
+            cancel();
+            WaitForSingleObject(thread_, INFINITE);
+            CloseHandle(thread_);
+        }
+    }
+};
+
 class Host {
 #ifdef PINCH_ZOOM_RUNTIME_TEST
     friend struct HostTestAccess;
 #endif
     pinch::Config config_;
     pinch::Config (*readSettings_)() = nullptr;
+    bool (*writeMenu_)(quick_menu::Command) = nullptr;
+    QuickMenu quickMenu_;
+    int menuShortcut_ = 0;
+    std::uint64_t menuZoomUntil_ = 0;
+    LONG menuZoomCommands_ = 0;
     SessionLease runtimeLease_;
     HINSTANCE windowClassModule_ = nullptr;
     HANDLE controllerStop_ = nullptr;
@@ -2884,6 +3135,83 @@ class Host {
     std::optional<ModeSuppression> modeSuppression_;
     bool zoomInputEnabled() const {
         return sessionActive_ && !paused_ && config_.managesZoom();
+    }
+    bool menuZoomAvailable() const {
+        const auto* state = bridge_.get();
+        if (!state || !zoomInputEnabled()) return false;
+        if (!bridge_.magnifierProcessAlive()) return true; // Mode and capabilities belong to the previous native owner.
+        return state->nativeViewMode != 1 && state->nativeViewMode != 3 &&
+            !compatibility::nativeDeclined(state->nativeCaps, state->resolverReasonNative);
+    }
+    bool menuReadingAvailable() const {
+        return !bridge_.magnifierProcessAlive() || bridge_.get()->readingReady;
+    }
+    void showMenu() {
+        if (sessionActive_)
+            quickMenu_.open(config_, menuZoomAvailable(), bridge_.magnifierAvailable(), writeMenu_ != nullptr,
+                            menuShortcut_, menuReadingAvailable());
+    }
+    void chooseMenu(quick_menu::Command command, std::uint64_t now) {
+        using quick_menu::Command;
+        if (!sessionActive_) return;
+        if (command == Command::WindowsSettings) {
+            ShellExecuteW(nullptr, L"open", L"ms-settings:easeofaccess-magnifier", nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
+        if (command != Command::ZoomIn && command != Command::ZoomOut && command != Command::ZoomReset) {
+            if (command == Command::ToggleReading && !menuReadingAvailable()) return;
+            if (writeMenu_ && writeMenu_(command)) applySettings();
+            return;
+        }
+        if (!menuZoomAvailable()) return;
+        restartGestureTracking();
+        if (command == Command::ZoomReset) disarmZoomMode();
+        auto* state = bridge_.get();
+        if (bridge_.magnifierAvailable()) {
+            InterlockedExchange(&state->pendingCommand, command == Command::ZoomIn ? 1 : command == Command::ZoomOut ? 2 : 3);
+            bridge_.syncNative();
+        } else if (command == Command::ZoomIn) {
+            ensureNativeMagnifier(now, true);
+            menuZoomUntil_ = now + 1500;
+            menuZoomCommands_ = state->nativeCommands;
+        }
+    }
+    void finishMenuZoom(std::uint64_t now) {
+        if (!menuZoomUntil_) return;
+        auto* state = bridge_.get();
+        if (now > menuZoomUntil_ || !menuZoomAvailable() || state->nativeCommands != menuZoomCommands_ ||
+            state->wheelPacket || state->pendingCommand) {
+            menuZoomUntil_ = 0;
+        } else if (bridge_.magnifierAvailable()) {
+            menuZoomUntil_ = 0;
+            if (InterlockedCompareExchange(&state->pendingCommand, 1, 0) == 0) bridge_.syncNative();
+        }
+    }
+    void applySettings() {
+        if (!readSettings_) return;
+        const auto next = readSettings_();
+        if (next == config_) return;
+        auto light = config_;
+        light.disableReading = next.disableReading;
+        light.keyboardStep = next.keyboardStep;
+        light.menuBorder = next.menuBorder;
+        if (light == next) {
+            config_ = next;
+            bridge_.configure(interactiveConfig());
+            return;
+        }
+        zoom_.end();
+        restartGestureTracking();
+        config_ = next;
+        if (!syncCoreHotkeys()) config_.enabled = false;
+        bridge_.configure(interactiveConfig());
+        syncOptionalInputs();
+        bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
+        nativeLaunch_.resetAttempts();
+        if (!zoomInputEnabled()) disarmZoomMode();
+        else updateZoomMode();
+        if (!config_.enabled || config_.observeOnly) zoom_.resetToNormal();
+        bridge_.syncNative();
     }
     bool touchpadGateEnabled() const {
         return (!window_ || inputRegistered_) && zoomInputEnabled() && config_.touchpadControls;
@@ -3002,7 +3330,10 @@ class Host {
         wheel_.cancel();
         stopWheelFrames();
         wheelDeadline_ = 0;
-        if (invalidate) coldWheelDelta_ = 0;
+        if (invalidate) {
+            coldWheelDelta_ = 0;
+            menuZoomUntil_ = 0;
+        }
         if (auto* state = bridge_.get()) {
             InterlockedExchange(&state->wheelActive, 0);
             if (invalidate) {
@@ -3135,6 +3466,7 @@ class Host {
         bridge_.syncNative();
     }
     void render(std::uint64_t now, bool deliverInput = true) {
+        if (deliverInput) finishMenuZoom(now);
         if (deliverInput) releaseExpiredPinch(now);
         if (!zoom_.tick(static_cast<double>(now - lastTick_), 0)) restartGestureTracking();
         updateZoomMode();
@@ -3203,6 +3535,7 @@ class Host {
         mouseInput_.requestResync(true);
         mouseInput_.configure(config_, sessionActive_ && !paused_);
         if (!active) {
+            quickMenu_.cancel();
             disarmZoomMode();
             coldWheelDelta_ = 0; windowWheel_.reset();
             zoom_.restore();
@@ -3361,7 +3694,13 @@ class Host {
             log(L"Mouse shortcut hooks unavailable; native keyboard controls remain available.");
         }
     }
+    static int registerMenuShortcut(HWND window, decltype(&RegisterHotKey) registerKey = RegisterHotKey) {
+        constexpr UINT primary = MOD_WIN | MOD_ALT | MOD_NOREPEAT;
+        if (registerKey(window, kMenuHotkey, primary, 'M')) return 1;
+        return registerKey(window, kMenuHotkey, primary | MOD_CONTROL, 'M') ? 2 : 3;
+    }
     bool syncCoreHotkeys() {
+        if (!menuShortcut_ || menuShortcut_ == 3) menuShortcut_ = registerMenuShortcut(window_);
         if (!config_.enabled) {
             if (std::exchange(resetHotkeyRegistered_, false)) UnregisterHotKey(window_, kResetHotkey);
             if (std::exchange(pauseHotkeyRegistered_, false)) UnregisterHotKey(window_, kPauseHotkey);
@@ -3699,6 +4038,11 @@ class Host {
             case kWheelMessage:
                 host->render(GetTickCount64());
                 return 0;
+            case kShowQuickMenu:
+                host->showMenu();
+                return 0;
+            case kQueryQuickMenuHotkey:
+                return host->menuShortcut_ ? host->menuShortcut_ : 3;
             case WM_INPUT:
                 if (host->inputRegistered_ && host->touchpadInputSelected())
                     host->rawInput(reinterpret_cast<HRAWINPUT>(l));
@@ -3747,6 +4091,8 @@ class Host {
                 return 0;
             }
             case WM_HOTKEY:
+                if (w == kMenuHotkey) { host->showMenu(); return 0; }
+                if (w != kPauseHotkey && w != kResetHotkey) return 0;
                 if (!host->sessionActive_) return 0;
                 host->disarmZoomMode();
                 host->zoom_.resetToNormal();
@@ -3782,24 +4128,9 @@ class Host {
                     host->refreshSession(GetTickCount64(), true);
                 }
                 return TRUE;
-            case kSettingsMessage: {
-                if (!host->readSettings_) return 0;
-                const auto next = host->readSettings_();
-                if (next == host->config_) return 0;
-                host->zoom_.end();
-                host->restartGestureTracking();
-                host->config_ = next;
-                if (!host->syncCoreHotkeys()) host->config_.enabled = false;
-                host->bridge_.configure(host->interactiveConfig());
-                host->syncOptionalInputs();
-                host->bridge_.publish(pinch::Phase::Idle, false, host->touchpadGateEnabled());
-                host->nativeLaunch_.resetAttempts();
-                if (!host->zoomInputEnabled()) host->disarmZoomMode();
-                else host->updateZoomMode();
-                if (!host->config_.enabled || host->config_.observeOnly) host->zoom_.resetToNormal();
-                host->bridge_.syncNative();
+            case kSettingsMessage:
+                host->applySettings();
                 return 0;
-            }
             case kStopMessage:
             case WM_CLOSE:
                 PostQuitMessage(0);
@@ -3809,8 +4140,9 @@ class Host {
     }
 
 public:
-    explicit Host(pinch::Config config, pinch::Config (*readSettings)() = nullptr)
-        : config_(config), readSettings_(readSettings) {}
+    explicit Host(pinch::Config config, pinch::Config (*readSettings)() = nullptr,
+                  bool (*writeMenu)(quick_menu::Command) = nullptr)
+        : config_(config), readSettings_(readSettings), writeMenu_(writeMenu) {}
     bool initialize(HINSTANCE module, HANDLE controllerStop = nullptr) {
         if (!runtimeLease_.acquire(L"Local\\BetterMagnifier.HostOwner")) {
             log(L"A Better Magnifier host already owns this session.");
@@ -3872,11 +4204,14 @@ public:
         bool running = true;
         while (running) {
             const DWORD timeout = end ? static_cast<DWORD>(std::min<ULONGLONG>(1000, end > GetTickCount64() ? end - GetTickCount64() : 0)) : INFINITE;
-            HANDLE signals[2]{};
+            HANDLE signals[3]{};
             DWORD count = 0;
             if (stop) signals[count++] = stop;
             const DWORD wheelIndex = count;
             if (wheelFrameTimer_) signals[count++] = wheelFrameTimer_;
+            const DWORD menuIndex = count;
+            const HANDLE menuThread = quickMenu_.thread();
+            if (menuThread) signals[count++] = menuThread;
             const DWORD result = MsgWaitForMultipleObjectsEx(count, signals, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if ((stop && result == WAIT_OBJECT_0) || result == WAIT_FAILED ||
                 (end && GetTickCount64() >= end)) {
@@ -3894,9 +4229,13 @@ public:
                 DispatchMessageW(&message);
             }
             if (running && wheelDue && !wheelFrameScheduled_ && wheel_.active()) render(GetTickCount64());
+            if (running && menuThread && result == WAIT_OBJECT_0 + menuIndex) {
+                if (const auto command = quickMenu_.finish()) chooseMenu(*command, GetTickCount64());
+            }
         }
     }
     ~Host() {
+        quickMenu_.cancel();
         mouseInput_.stop();
         auto* record = bridge_.get();
         if (window_ && record &&
@@ -3915,6 +4254,7 @@ public:
             KillTimer(window_, kTimer);
             if (resetHotkeyRegistered_) UnregisterHotKey(window_, kResetHotkey);
             if (pauseHotkeyRegistered_) UnregisterHotKey(window_, kPauseHotkey);
+            if (menuShortcut_ == 1 || menuShortcut_ == 2) UnregisterHotKey(window_, kMenuHotkey);
             if (wtsRegistered_) {
                 WTSUnRegisterSessionNotification(window_);
             }
@@ -3929,18 +4269,49 @@ public:
 
 #ifdef PINCH_ZOOM_STANDALONE
 
+// Explicit CLI requests only. A 2.x host does not recognize this message.
+static unsigned queryMenuHotkey(bridge::Mapping& mapping, HWND& target, DWORD& owner) {
+    if (!mapping.hostAvailable()) return 0;
+    auto* state = mapping.get();
+    target = reinterpret_cast<HWND>(InterlockedCompareExchange64(&state->hostWindow, 0, 0));
+    wchar_t name[96]{};
+    DWORD_PTR reply{};
+    if (!GetWindowThreadProcessId(target, &owner) || owner != static_cast<DWORD>(state->shellPid) ||
+        !GetClassNameW(target, name, ARRAYSIZE(name)) || std::wcscmp(name, runtime::kClassName) != 0 ||
+        !SendMessageTimeoutW(target, runtime::kQueryQuickMenuHotkey, 0, 0,
+            SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 100, &reply)) return 0;
+    return reply >= 1 && reply <= 3 ? static_cast<unsigned>(reply) : 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && std::wcscmp(argv[1], L"--menu") == 0) {
+        bridge::Mapping mapping;
+        HWND target{};
+        DWORD owner{};
+        if (!mapping.open(false) || !queryMenuHotkey(mapping, target, owner)) {
+            std::fputs("The Better Magnifier quick menu is unavailable. Check that the 3.0 host is running.\n", stderr);
+            return 3;
+        }
+        AllowSetForegroundWindow(owner);
+        return PostMessageW(target, runtime::kShowQuickMenu, 0, 0) ? 0 : 1;
+    }
     if (argc == 2 && std::wcscmp(argv[1], L"--status-json") == 0) {
         bridge::Mapping mapping;
         const bool opened = mapping.open(false);
         const DWORD error = opened ? ERROR_SUCCESS : GetLastError();
         const bool host = mapping.hostAvailable();
         const auto* state = mapping.get();
+        HWND target{};
+        DWORD owner{};
+        const auto menu = opened ? queryMenuHotkey(mapping, target, owner) : 0;
+        const char* shortcut = menu == 1 ? "\"Win+Alt+M\"" : menu == 2 ? "\"Win+Ctrl+Alt+M\"" : "null";
         std::printf("{\"schemaVersion\":1,\"hostReady\":%s,\"gateReady\":%s,\"magnifierReady\":%s,"
-                    "\"shellPid\":%ld,\"magnifierPid\":%ld,\"magnifierError\":%ld,\"bridgeError\":%lu}\n",
+                    "\"shellPid\":%ld,\"magnifierPid\":%ld,\"magnifierError\":%ld,\"bridgeError\":%lu,"
+                    "\"menuAvailable\":%s,\"menuShortcut\":%s}\n",
                     host ? "true" : "false", mapping.gateAvailable() ? "true" : "false",
                     mapping.magnifierAvailable() ? "true" : "false", state ? state->shellPid : 0L,
-                    state ? state->magnifierPid : 0L, state ? state->nativeError : 0L, error);
+                    state ? state->magnifierPid : 0L, state ? state->nativeError : 0L, error,
+                    menu ? "true" : "false", shortcut);
         if (!opened && error != ERROR_FILE_NOT_FOUND) return 1;
         return host ? 0 : 3;
     }
@@ -3980,7 +4351,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             seconds = static_cast<unsigned>(parsed);
         } else {
-            std::fputs("Usage: pinch-zoom-host [--diagnose | --run] [--seconds 1..3600] [--smoke-zoom | --status | --status-json | --reset]\n", stderr);
+            std::fputs("Usage: pinch-zoom-host [--diagnose | --run] [--seconds 1..3600] [--smoke-zoom | --status | --status-json | --menu | --reset]\n", stderr);
             return 2;
         }
     }
@@ -4443,14 +4814,24 @@ bool wantsZoomBorder(bridge::Record& state, std::uint64_t now, bool hidden = fal
     return !hidden && state.zoomModeActive && state.magnifierReady && state.controlEnabled && state.hostWindow &&
         bridge::heartbeatFresh(state, now);
 }
-#ifndef PINCH_ZOOM_NATIVE_TEST
-void refreshBorderSettings() {
-    const auto value = Wh_GetStringSetting(L"zoomBorderColor");
+void applyBorderSetting(int mode) {
+    if (mode < 0 || mode > 3) return;
     const runtime::ZoomBorder::Appearance next{
-        Wh_GetIntSetting(L"hideZoomBorder") != 0, runtime::ZoomBorder::colorFromSetting(value)};
-    if (value) Wh_FreeStringSetting(value);
+        mode == 0, mode == 0 ? runtime::ZoomBorder::Color::Red : static_cast<runtime::ZoomBorder::Color>(mode - 1)};
     if (borderAppearance.exchange(next) == next) return;
     if (const HWND target = messageWindow.load()) PostMessageW(target, kRefreshZoomBorder, 0, 0);
+}
+#ifndef PINCH_ZOOM_NATIVE_TEST
+int windhawkBorder() {
+    if (Wh_GetIntSetting(L"hideZoomBorder")) return 0;
+    const auto value = Wh_GetStringSetting(L"zoomBorderColor");
+    const auto color = runtime::ZoomBorder::colorFromSetting(value);
+    if (value) Wh_FreeStringSetting(value);
+    return 1 + static_cast<int>(color);
+}
+void refreshBorderSettings() {
+    const int preference = menu_settings::UserStore{}.read(menu_settings::Field::Border);
+    applyBorderSetting(preference >= 0 && preference <= 3 ? preference : windhawkBorder());
 }
 #endif
 LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l);
@@ -4817,8 +5198,14 @@ bool holdPointer() {
     return state && state->controlEnabled && state->enabled && bridge::pinchDown(*state) &&
         bridge::pinchFrameFresh(*state, now) && bridge::heartbeatFresh(*state, now);
 }
+bool keepPinchDeliveryStationary() {
+    // The host may have already published the lift when its final zoom target
+    // reaches this UI thread. Only protect work inside that target's setter.
+    return applyingPinch && applyingTouchpadPinch && !nativeCommandDepth &&
+           keepPointerStable.load() && !stopping.load() && mapping.get() && mapping.get()->controlEnabled;
+}
 void moveMouse(void* self, POINT point) {
-    if (holdPointer()) {
+    if (keepPinchDeliveryStationary() || holdPointer()) {
         if (auto* state = mapping.get()) {
             InterlockedIncrement(&state->blockedCursorMoves);
             const auto address = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
@@ -4830,11 +5217,14 @@ void moveMouse(void* self, POINT point) {
     originalMoveMouse(self, point);
 }
 BOOL WINAPI clipCursor(const RECT* rectangle) {
-    if (rectangle && holdPointer()) {
-        if (auto* state = mapping.get()) InterlockedIncrement(&state->blockedCursorClips);
-        // ClipCursor can itself relocate the pointer when its shrinking bounds
-        // exclude the current pixel. Releasing it does not inject mouse movement.
-        return originalClipCursor(nullptr);
+    if (rectangle) {
+        const bool held = holdPointer();
+        if (held || keepPinchDeliveryStationary()) {
+            if (auto* state = mapping.get()) InterlockedIncrement(&state->blockedCursorClips);
+            // While held, release shrinking bounds. After lift leave the
+            // current native bounds alone, even if a delayed setter requests new ones.
+            return held ? originalClipCursor(nullptr) : TRUE;
+        }
     }
     return originalClipCursor(rectangle);
 }
@@ -5372,7 +5762,9 @@ LRESULT CALLBACK messages(HWND window, UINT message, WPARAM w, LPARAM l) {
                 return 0;
             }
             const double previous = state->nativeLevel / 10000.0;
-            const bool prime = level > 1 && (!hasRenderer || !trackingInitialized.load() || previous <= 1);
+            // Per-monitor UI already owns its tracking. It can stay zoomed without
+            // a classic renderer; re-priming an unchanged percentage can recenter the view.
+            const bool prime = level > 1 && (previous <= 1 || (!authoritativeUi && (!hasRenderer || !trackingInitialized.load())));
             const bool reset = level <= 1 && (previous > 1 || action == 3);
             const long uiPercent = authoritativeUi
                 ? std::max(level > 1 ? 101L : 100L, (std::lround(level * 10000) + 50) / 100) : 0;
@@ -5584,6 +5976,7 @@ DWORD WINAPI worker(void* stopParameter) {
     const HANDLE localStop = static_cast<HANDLE>(stopParameter);
     LONG last = mapping.get()->appliedSequence, lastCommand = -1;
     bool lastBorder = false;
+    LONG lastBorderSetting = 0;
     HWND lastBorderTarget = nullptr;
     const HANDLE events[] = {localStop, mapping.wakeEvent()};
     for (;;) {
@@ -5592,6 +5985,11 @@ DWORD WINAPI worker(void* stopParameter) {
         auto* state = mapping.get();
         if (!state) continue;
         refreshNativeVisibility();
+        const LONG borderSetting = InterlockedCompareExchange(&state->menuBorder, 0, 0);
+        if (borderSetting != lastBorderSetting) {
+            lastBorderSetting = borderSetting;
+            if (borderSetting >= 1 && borderSetting <= 4) applyBorderSetting(borderSetting - 1);
+        }
         const HWND target = messageWindow.load();
         const bool border = wantsZoomBorder(*state, GetTickCount64(), borderAppearance.load().hidden);
         if (target && (lastBorderTarget != target || lastBorder != border) &&
@@ -6201,6 +6599,8 @@ pinch::Config settings() {
     config.keyboardHoldMultiplier = std::clamp(Wh_GetIntSetting(L"keyboardHoldMultiplier"), 1, 4);
     config.fallbackAspect = std::clamp(Wh_GetIntSetting(L"fallbackHeight"), 20, 150) / 100.0;
     config.debug = Wh_GetIntSetting(L"debugLogging") != 0;
+    config.menuBorder = magnifier::windhawkBorder();
+    menu_settings::apply(config, menu_settings::UserStore{});
     return config;
 }
 
@@ -6210,18 +6610,25 @@ pinch::Config currentSettings() {
     return latestSettings;
 }
 void reloadSettings() {
-    const auto next = settings();
     {
         std::lock_guard lock(settingsMutex);
+        const auto next = settings();
         if (latestSettings == next) return;
         latestSettings = next;
     }
     if (const HWND target = window.load()) PostMessageW(target, runtime::kSettingsMessage, 0, 0);
 }
+bool saveMenu(quick_menu::Command command) {
+    std::lock_guard lock(settingsMutex);
+    menu_settings::UserStore store;
+    if (!menu_settings::save(command, settings(), store)) return false;
+    latestSettings = settings();
+    return true;
+}
 DWORD WINAPI worker(void* parameter) {
     const auto module = static_cast<HMODULE>(parameter);
     {
-        runtime::Host host(currentSettings(), currentSettings);
+        runtime::Host host(currentSettings(), currentSettings, saveMenu);
         if (WaitForSingleObject(stopEvent, 0) == WAIT_TIMEOUT && host.initialize(module, stopEvent)) {
             window.store(host.window());
             PostMessageW(host.window(), runtime::kSettingsMessage, 0, 0);

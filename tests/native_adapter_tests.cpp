@@ -80,6 +80,12 @@ void apply(void* self, long value) {
 }
 void direct(void* self, float value, POINT*) { ++directWrites; if (!self) ++nullRendererWrites; lastFloat = value; visibleView.zoom = value; if (value <= 1) { visibleView.x = 0; visibleView.y = 0; } }
 void command(void* self, int) { magnifier::moveMouse(self, POINT{10, 20}); magnifier::option(self, 14, percent + 100, true); }
+void applyWithCursorRestore(void* self, long value) {
+    magnifier::moveMouse(self, POINT{10, 20});
+    const RECT shrinkingBounds{1, 2, 3, 4};
+    magnifier::clipCursor(&shrinkingBounds);
+    apply(self, value);
+}
 void cursorWarp(void*, POINT) { ++cursorWarps; }
 void deliver(LONG target, LONG sequence, bridge::InputSource source = bridge::InputSource::Pinch) {
     state.requestRevision = state.zoomRevision;
@@ -161,6 +167,15 @@ int wmain() {
         require(EqualRect(&edges[1].bounds, &expected[1]), "bottom border spans to both corners");
         require(EqualRect(&edges[2].bounds, &expected[2]), "left edge avoids overlapping top and bottom");
         require(EqualRect(&edges[3].bounds, &expected[3]), "right edge supports negative monitor coordinates");
+        using Color = runtime::ZoomBorder::Color;
+        magnifier::applyBorderSetting(2);
+        require(magnifier::borderAppearance.load() == runtime::ZoomBorder::Appearance{false, Color::Blue}, "blue menu border reaches the renderer");
+        magnifier::applyBorderSetting(3);
+        require(magnifier::borderAppearance.load().color == Color::Yellow, "yellow menu border reaches the renderer");
+        magnifier::applyBorderSetting(0);
+        require(magnifier::borderAppearance.load().hidden, "border off reaches the renderer");
+        magnifier::applyBorderSetting(1);
+        require(magnifier::borderAppearance.load() == runtime::ZoomBorder::Appearance{false, Color::Red}, "red menu border restores the renderer");
         bridge::Record border{};
         border.controlEnabled = 1; border.magnifierReady = 1;
         border.heartbeat = 2000; border.hostWindow = 1;
@@ -593,13 +608,49 @@ int wmain() {
     };
     prepareCold();
     magnifier::useAuthoritativeUiLevel = true;
+    state.enabled = 1; state.down = 1; state.phase = static_cast<LONG>(pinch::Phase::Pinch);
+    state.heartbeat = static_cast<LONG64>(GetTickCount64());
+    state.pinchFrameTime = state.heartbeat;
+    // Per-monitor Magnifier can remain active without a classic renderer. Model a
+    // UI that recomputes its viewport origin on every SetMagnificationLevel call.
+    magnifier::setLevel = [](void* self, long value) {
+        apply(self, value);
+        visibleView.x = -100 * uiCalls;
+        visibleView.y = 25 * uiCalls;
+    };
+    deliver(12500, 941);
+    require(!magnifier::nativeSelf && uiCalls == 1 && visibleView.x == -100 && visibleView.y == 25,
+            "per-monitor UI applied a real pinch change without a classic renderer");
+    LONG stationarySequence = 941;
+    for (const LONG target : {12500L, 12502L, 12498L, 12500L}) {
+        deliver(target, ++stationarySequence);
+        require(state.appliedSequence == stationarySequence && uiCalls == 1 && state.nativeLevel == 12500 && state.zoomRevision == 1 &&
+                    visibleView.x == -100 && visibleView.y == 25,
+                "translation at the same rendered pinch scale must preserve viewport offsets and skip the native setter");
+    }
+    deliver(13000, ++stationarySequence);
+    require(state.appliedSequence == stationarySequence && state.nativeLevel == 13000 && uiCalls == 2,
+            "a genuine change of pinch scale reaches the per-monitor UI immediately");
+    prepareCold();
+    magnifier::useAuthoritativeUiLevel = true;
     state.nativeCaps = compatibility::NativeCore | compatibility::NativeKeyboardObserver |
                        compatibility::NativeViewportRestore | compatibility::NativeBootstrapWindows |
                        compatibility::NativeUiLevel;
     state.gateCaps = compatibility::GateVisibility;
     state.keyboardHoldMultiplier = 2;
     captureRendererFromUi = true;
+    state.enabled = 1;
+    state.phase = static_cast<LONG>(pinch::Phase::Pinch);
+    state.down = 0; // Explorer received the lift before Magnifier consumed its final zoom target.
+    state.heartbeat = static_cast<LONG64>(GetTickCount64());
+    const int warpsAtLift = cursorWarps, clipsAtLift = clipLimits, releasesAtLift = clipReleases;
+    magnifier::setLevel = applyWithCursorRestore;
     deliver(10050, 691);
+    magnifier::setLevel = apply;
+    require(cursorWarps == warpsAtLift && clipLimits == clipsAtLift && clipReleases == releasesAtLift,
+            "a final queued pinch delivered after lift must not recapture the stationary pointer or change native clipping");
+    magnifier::moveMouse(nullptr, POINT{30, 40});
+    require(cursorWarps == warpsAtLift + 1, "native tracking resumes immediately outside the final pinch setter");
     require(previousUiPercent == 100 && percent == 101 && directWrites == 1 && persistedWrites == 0 &&
             state.requestedLevel == 10050 && state.nativeLevel == 10100 && state.appliedSequence == 691,
             "the authoritative UI primes from its original option and confirms its own integer level");

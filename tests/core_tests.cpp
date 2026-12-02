@@ -32,6 +32,46 @@ pinch::Config config = [] { pinch::Config value; value.acceleration = 0; value.m
 }
 
 int main() {
+    test("quick menu preferences override only explicit choices and reset to current Windhawk settings", [] {
+        struct Store {
+            std::array<int, 5> values{-1, -1, -1, -1, -1};
+            bool writable = true;
+            int read(menu_settings::Field field) const { return values[static_cast<int>(field)]; }
+            bool write(menu_settings::Field field, int value) {
+                if (!writable) return false;
+                values[static_cast<int>(field)] = value;
+                return true;
+            }
+            bool clear() { if (!writable) return false; values.fill(-1); return true; }
+        } store;
+        using enum quick_menu::Command;
+        pinch::Config base;
+        base.mouseControls = false;
+        base.disableReading = false;
+        base.keyboardStep = 35;
+        base.menuBorder = 3;
+        auto effective = [&] { auto result = base; menu_settings::apply(result, store); return result; };
+        auto save = [&](quick_menu::Command command) { return menu_settings::save(command, effective(), store); };
+        require(effective() == base, "empty store replaces Windhawk defaults");
+        require(save(ToggleMouse) && effective().mouseControls, "mouse toggle ignored its effective state");
+        base.keyboardStep = 41;
+        require(effective().keyboardStep == 41 && effective().menuBorder == 3, "unrelated defaults were copied");
+        require(save(ToggleMouse) && !effective().mouseControls && save(ToggleReading) && effective().disableReading,
+                "reading suppression depends on mouse controls");
+        require(save(ToggleTouchpad) && !effective().touchpadControls, "touchpad preference was not applied");
+        const quick_menu::Command borders[] = {BorderOff, BorderRed, BorderBlue, BorderYellow};
+        for (int i = 0; i < 4; ++i) require(save(borders[i]) && effective().menuBorder == i, "border choice did not persist");
+        const std::pair<quick_menu::Command, int> steps[] = {{KeyboardSystem, 0}, {Keyboard10, 10}, {Keyboard25, 25}, {Keyboard50, 50}};
+        for (auto [command, value] : steps) require(save(command) && effective().keyboardStep == value, "keyboard step did not persist");
+        const auto saved = store.values;
+        require(!save(ZoomIn) && !save(WindowsSettings) && store.values == saved, "non-preference command changed storage");
+        store.writable = false;
+        require(!save(BorderOff) && !save(ResetPreferences) && store.values == saved, "failed writes changed effective settings");
+        store.writable = true;
+        require(save(ResetPreferences) && effective() == base && save(ResetPreferences), "reset did not return to current Windhawk defaults");
+        store.values = {-2, 4, 8, 7, 37};
+        require(effective() == base, "invalid preferences replaced valid defaults");
+    });
     test("spread produces continuous proportional zoom", [] {
         pinch::Recognizer r;
         const auto pending = r.update(fingers(), 0, 1, config);
@@ -49,6 +89,63 @@ int main() {
         r.update(fingers(), 0, 2, config);
         near(*r.update(fingers(0.9), 16, 2, config).zoom, 2);
         near(*r.update(fingers(0.8), 32, 2, config).zoom, 2 * 0.8 / 0.9);
+    });
+    test("translating a held pinch with small radius noise keeps the zoom still", [] {
+        pinch::Recognizer r;
+        const pinch::Config actual{};
+        const auto initial = r.update(fingers(), 0, 2, actual);
+        r.update(fingers(1.1), 8, 2, actual);
+        const auto moved = r.update(fingers(1.2), 16, 2, actual);
+        require(moved.zoom.has_value(), "intentional enlargement was lost");
+        const double held = *moved.zoom;
+        double minimum = held, maximum = held;
+        unsigned updates = 0;
+        for (unsigned frame = 1; frame <= 480; ++frame) {
+            const double noiseMm = 0.06 * std::sin(frame * 1.57);
+            const double scale = 1.2 + noiseMm / initial.radius;
+            const auto result = r.update(fingers(scale, frame / 40.0, -frame / 80.0), 16 + frame * 8, held, actual);
+            require(result.phase == pinch::Phase::Pinch && !result.began, "translation lost the active pinch");
+            if (result.zoom) {
+                ++updates;
+                minimum = std::min(minimum, *result.zoom);
+                maximum = std::max(maximum, *result.zoom);
+            }
+        }
+        std::cout << "Held pinch: " << updates << " updates over 480 frames, peak-to-peak "
+                  << (maximum - minimum) * 100 << " percentage points\n";
+        require(updates == 0 && minimum == maximum, "sensor noise moved stationary zoom");
+        const auto reverse = r.update(fingers(1.17, 12, -6), 3864, held, actual);
+        require(reverse.zoom && *reverse.zoom < held, "a deliberate reversal was delayed");
+    });
+    test("slow cumulative movement survives the active pinch noise band", [] {
+        pinch::Recognizer r;
+        const auto initial = r.update(fingers(), 0, 2, config);
+        r.update(fingers(1.1), 8, 2, config);
+        unsigned updates = 0;
+        double level = 2;
+        for (int frame = 1; frame <= 60; ++frame) {
+            const double scale = 1.1 + (0.02 * frame) / initial.radius;
+            const auto result = r.update(fingers(scale), 8 + frame * 16, level, config);
+            if (result.zoom) { ++updates; level = *result.zoom; }
+        }
+        const double radiusChange = (level / 2 - 1) * 1.1 * initial.radius;
+        require(updates >= 9 && updates <= 12 && std::abs(radiusChange - 1.2) <= 0.100001,
+                "slow 0.02 mm steps failed to accumulate proportionally");
+    });
+    test("resting on one edge of the sensor noise cannot alternate accepted targets", [] {
+        pinch::Recognizer r;
+        const auto initial = r.update(fingers(), 0, 2, config);
+        r.update(fingers(1.1), 8, 2, config);
+        const auto high = r.update(fingers(1.2 + 0.06 / initial.radius), 16, 2, config);
+        unsigned updates = 0;
+        for (unsigned frame = 1; frame <= 480; ++frame) {
+            const double noise = frame % 2 ? -0.06 : 0.06;
+            const auto result = r.update(fingers(1.2 + noise / initial.radius), 16 + frame * 8, *high.zoom, config);
+            if (result.zoom) ++updates;
+        }
+        require(updates == 0, "sensor extremes caused repeated tiny reversals");
+        const auto reverse = r.update(fingers(1.2 - 0.12 / initial.radius), 3864, *high.zoom, config);
+        require(reverse.zoom && *reverse.zoom < *high.zoom, "a 0.18 mm reversal must be accepted in its first frame");
     });
     test("zoom is bounded at 100 percent", [] {
         pinch::Recognizer r;
@@ -446,6 +543,22 @@ int main() {
         near(*last, 1.2);
         wheel.submitted(*last);
         require(!wheel.active() && !wheel.sample(140), "settled wheel still has a pending update");
+    });
+    test("whole notches preserve the logarithmic response and both configured bounds", [] {
+        for (int step = 1; step <= 100; ++step) {
+            for (double maximum : {1.0, 1.5, 4.0, 16.0, 4096.0}) {
+                const double cap = std::clamp(maximum, 1.0, 16.0);
+                for (double base : {1.0, 1.001, 1.95, 4.0, 12.35, 16.0}) {
+                    for (int delta : {-120, 120}) {
+                        const auto logarithm = std::log(std::min(base, cap)) + delta / 120.0 * std::log1p(step / 100.0);
+                        const auto expected = std::clamp(std::exp(logarithm), 1.0, cap);
+                        const auto actual = pinch::wheelZoomLevel(base, delta, step, maximum);
+                        near(actual, expected, 1e-12);
+                        require(actual >= 1 && actual <= cap, "whole notch exceeded a zoom bound");
+                    }
+                }
+            }
+        }
     });
     test("a faster display starts with a smaller step and keeps the same target", [] {
         pinch::WheelMotion fast, slow;

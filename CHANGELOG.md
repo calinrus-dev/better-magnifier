@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0 — 2026-12-02
+
+- Open a native Windows quick menu with Win + Alt + M, or Win + Ctrl + Alt + M if the first shortcut is occupied. Adjust zoom, mouse, touchpad, point reading, border and keyboard increments. The numeric keypad still requires the Windows key. Menu preferences belong to the signed-in user and can be reset to the Windhawk values.
+- During a three-finger pinch, small changes in contact radius accumulate against the last accepted radius. Moving the fingers together can keep the pinch active without sending repeated zoom targets. A meaningful reversal takes effect on its input frame.
+- On the per-monitor backend, an already applied scale is acknowledged without repeating the native setter. A final pinch request delivered after lift also preserves the pointer during that call, then returns control to Windows for caret and pointer tracking.
+- Standard wheel notches use direct multiplication or division. The benchmark suite covers ordinary and high-resolution wheel input, contact assembly, recognition, passive resource usage, host message latency and opt-in native zoom acknowledgements.
+
 ## 2.0.0 — 2026-12-02
 
 - The Windows package includes a read-only installation verifier. It checks the registered version and library, compares the installed source and DLL with the release manifest, and can confirm that Explorer, the gesture gate and Magnifier are running. Existing installations retain their Windhawk mod ID and preferences.

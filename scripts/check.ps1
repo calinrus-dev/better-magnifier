@@ -68,7 +68,9 @@ $healthOutput, $healthExit = & {
 }
 $health = $healthOutput | ConvertFrom-Json
 if ($health.schemaVersion -ne 1 -or $health.hostReady -isnot [bool] -or $health.gateReady -isnot [bool] -or
-    $health.magnifierReady -isnot [bool] -or $health.bridgeError -isnot [ValueType]) { throw 'Invalid host status JSON.' }
+    $health.magnifierReady -isnot [bool] -or $health.bridgeError -isnot [ValueType] -or
+    $health.menuAvailable -isnot [bool] -or $health.menuShortcut -notin @($null, 'Win+Alt+M', 'Win+Ctrl+Alt+M') -or
+    (!$health.menuAvailable -and $null -ne $health.menuShortcut)) { throw 'Invalid host status JSON.' }
 $expectedExit = if ($health.bridgeError -notin 0,2) { 1 } elseif ($health.hostReady) { 0 } else { 3 }
 if ($healthExit -ne $expectedExit) { throw 'Host status JSON disagrees with its exit code.' }
 Invoke-Compile 'mod' ($common + @('-shared', '-Wl,--export-all-symbols', '-DWH_MOD', ('-DWH_MOD_ID=L"' + $id + '"'),
@@ -84,6 +86,18 @@ Invoke-Compile 'native-integration' ($common + @('-municode', (Join-Path $projec
     '-o', (Join-Path $buildPath 'native-integration.exe')) + $links)
 Invoke-Compile 'native-performance' ($common + @('-municode', (Join-Path $projectRoot 'tests\native_performance.cpp'),
     '-o', (Join-Path $buildPath 'native-performance.exe')) + $links)
+& (Join-Path $buildPath 'native-performance.exe') --self-test
+if ($LASTEXITCODE) { throw 'Benchmark guard tests failed.' }
+$bench = & (Join-Path $buildPath 'native-performance.exe') --offline --seed 42
+if ($LASTEXITCODE) { throw 'Offline performance benchmark failed.' }
+$stats = $bench | ConvertFrom-Json
+if ($stats.seed -ne 42 -or $stats.hotPaths.Count -ne 4) { throw 'Unexpected offline benchmark output.' }
+foreach ($pathStats in $stats.hotPaths) {
+    if ($pathStats.operationsPerSecond -le 0 -or $pathStats.p50NsPerOp -le 0 -or
+        $pathStats.p95NsPerOp -lt $pathStats.p50NsPerOp -or $pathStats.p99NsPerOp -lt $pathStats.p95NsPerOp) {
+        throw "Invalid benchmark measurements for $($pathStats.name)."
+    }
+}
 
 if ($Diagnose) {
     & $hostExe --diagnose --seconds 3

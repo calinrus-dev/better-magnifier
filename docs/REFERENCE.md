@@ -1,6 +1,6 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v2.0.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v3.0.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
@@ -22,6 +22,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1 -C
 Windhawk loads the mod into Explorer and Magnifier at sign-in; secondary Explorer folder windows unload immediately without installing hooks. Magnifier is prepared in the background at 100 % and can be reopened after closing with a pinch, **Win + wheel** or **Win + plus**. Symbol resolution can take a while on first start after a Windows update.
 
 ## Windhawk settings
+
+### Windows quick menu
+
+Press **Win + Alt + M** to open the native menu. When another application owns that shortcut, the mod tries **Win + Ctrl + Alt + M**. Run `build\pinch-zoom-host.exe --status-json` to see the registered combination in `menuShortcut`. If both are occupied, `build\pinch-zoom-host.exe --menu` still opens it. Use the arrow keys to navigate, Enter to choose and Esc to dismiss.
+
+The menu can enable the mouse or touchpad independently, permit or suppress Magnifier's read-from-pointer feature, change the keyboard zoom step and choose a border color or switch the border off. A choice is saved for the current Windows user. Resetting the menu preferences restores Windhawk's settings. Windows keeps ownership of the main keyboard and numeric keypad zoom shortcuts.
+
+In Magnifier, the default reading modifier is Ctrl + Alt. Press it with Enter to start or pause reading or click text with it held to read from that point. The Windows settings link opens the native view selector. Windows also switches directly with Ctrl + Alt + F (full screen), L (lens) or D (docked). The mod's continuous gesture zoom uses full-screen view. [Microsoft's Magnifier shortcuts](https://support.microsoft.com/en-us/accessibility/windows/magnifier/keyboard-shortcuts-for-magnifier)
 
 Names match the mod's **Settings** tab.
 
@@ -58,6 +66,8 @@ Names match the mod's **Settings** tab.
 
 ## View and capture
 
+For writing in full-screen Magnifier, enable **Text cursor** in Windows Magnifier settings and choose **Within the edges of the screen** for the text cursor. With mouse tracking enabled, choosing the same edge behavior for the mouse pointer lets you move it intentionally while typing. The mod leaves those Windows preferences under your control. [Microsoft's guide to Magnifier views](https://support.microsoft.com/en-us/accessibility/windows/magnifier/chapter-2-choosing-view)
+
 **Settings → Accessibility → Magnifier** controls tracking of the mouse pointer, keyboard focus, text cursor and Narrator. With the pointer kept **within the edges of the screen**, the view pans when the pointer nears an edge. With it **centered on the screen**, the view pans continuously as the pointer moves.
 
 The DirectComposition border compensates each monitor's zoom to keep a target thickness of five physical pixels on all four sides. It requests capture exclusion from Windows. In the OBS test, **Window Capture** and **Display Capture** with Windows Graphics Capture (WGC) shared content without the desktop magnification. DXGI captured the magnification on that machine. [Validation](VALIDATION.md) marks which measurements belong to earlier versions.
@@ -82,7 +92,15 @@ Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-install.
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-performance.ps1
 ```
 
-By default this samples five seconds of CPU and memory for the whole Explorer and Magnify processes. With `-Exercise`, a visible test changes zoom temporarily and restores the initial level; run it when touchpad and mouse can stay untouched. Measured latency is IPC delivery, bounded by the polling interval.
+The default sample measures CPU, memory and handles for the whole Explorer and Magnify processes. Use `-Seconds 30` for a longer passive observation.
+
+| Option | Measurement |
+|---|---|
+| `-Offline -Seed 42` | Replays deterministic HID, three-finger and wheel input. Reports throughput and median, P95 and P99 nanoseconds per operation across timed batches after warm-up. Add `-Raw` for individual batches. |
+| `-Probe` | Times 256 round trips to the Explorer host's message queue. This can run at the current zoom level. Results are in microseconds. |
+| `-Exercise` | Briefly changes the native zoom level. Measures the time from submitting a request to observing its acknowledgement. Keep input still during this test. |
+
+These measurements cover different parts of the input path. Measuring physical motion to visible pixels requires external timing equipment.
 
 ## Compatibility across Windows updates
 

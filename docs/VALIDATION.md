@@ -2,6 +2,39 @@
 
 Review date: 2 December 2026.
 
+## 3.0.0 input, viewport and performance audit
+
+The pinch regression moves all three contacts together by 12 mm horizontally and 6 mm vertically while their separation fluctuates by ±0.06 mm. Over 480 reports at 125 Hz, 2.0 generated 480 zoom targets and oscillated by 2.48 percentage points. The 3.0 recognizer emitted zero additional targets and maintained the pinch state until lift. Slow 0.02 mm steps accumulate. An intentional 0.18 mm reversal is accepted on its first report.
+
+Separate native-adapter tests keep nonzero viewport offsets through four targets that round to 125%. They verify that the native setter is skipped and both offsets stay fixed; the subsequent change to 130% is applied. Another regression delivers the last pinch update after finger lift and checks that this call cannot recenter or clip the stationary pointer. These are simulated sensor and renderer tests.
+
+### Offline measurements
+
+The 2.0.0 and 3.0.0 source trees ran the same benchmark harness on Windows 11 x64, Intel Core i7-12700H, Windhawk Clang 20.1.3, `-O2`. Twelve pairs alternated the order of the two executables. Each run used seed 20261202, one pinned logical processor, 24 warm-up batches and 160 measured batches of 4,096 operations. The table gives the median of each version's per-run percentiles. Values are nanoseconds per operation, averaged within each batch.
+
+| Workload | 2.0 P50 | 3.0 P50 | 2.0 P95 | 3.0 P95 | 2.0 P99 | 3.0 P99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Standard wheel notch | 189.66 | 99.08 | 231.09 | 112.51 | 326.60 | 216.20 |
+| High-resolution wheel | 188.07 | 185.71 | 220.36 | 247.07 | 401.07 | 474.78 |
+| Three-finger recognition | 170.21 | 169.35 | 193.43 | 191.61 | 263.83 | 277.37 |
+| Hybrid HID frame assembly | 11.13 | 11.94 | 12.21 | 12.77 | 17.33 | 20.32 |
+
+The direct wheel-notch calculation had a lower median in all 12 pairs. Both wheel traces and HID assembly retained identical checksums. The pinch checksum changed with the new spatial filter. Screen latency and physical touchpad feel require different measurements.
+
+### Installed Windows 11 measurements
+
+The x64 suite passed 1,191 C++ checks plus PowerShell installation, verification and benchmark checks. After upgrading from 2.0, the installer retained all 32 existing Windhawk settings. The verifier matched the loaded Explorer DLL to the build manifest. The Spanish quick menu opened using the registered fallback, Win + Ctrl + Alt + M. The host continued responding while the menu was open.
+
+| Measurement | 2.0 | 3.0 |
+|---|---:|---:|
+| Native zoom requests acknowledged | 40/40 | 40/40 |
+| Zoom acknowledgement median / P95 / P99 (ms) | 15.54 / 16.08 / 16.27 | 15.65 / 16.18 / 16.83 |
+| Initial and restored magnification | 101% | 475% |
+| Explorer message round trip, median / P95 / P99 (µs) | 343 / 950 / 1,615 | 372 / 918 / 1,404 |
+| Passive CPU, Explorer / Magnifier (% of one core) | 1.83 / 3.66 | 1.24 / 2.17 |
+
+Each zoom test restored its own initial level with zero timeouts. Its timer includes polling for acknowledgement. The Explorer probe sent 256 messages per run and the table takes the middle of three runs for each percentile. Neither measurement includes the time from contact to visible pixels. The two five-second passive samples cover the entire processes. Private memory and handle counts stayed flat in both samples.
+
 ## Stabilization plan
 
 ### 1.6 through 2.0
