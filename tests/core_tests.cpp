@@ -385,6 +385,21 @@ int main() {
         require(pinch::swipeDirection({0.5, -4}) == -2, "up was interpreted as lateral");
         require(pinch::swipeDirection({0.5, 4}) == 2, "down was interpreted as lateral");
     });
+    test("invalid three-finger frames cannot reuse a previous swipe direction", [] {
+        pinch::Recognizer r;
+        r.update(fingers(), 0, 1, config);
+        r.update(fingers(1, 5), 16, 1, config);
+        require(pinch::swipeDirection(r.movement()) == 1, "initial horizontal swipe not detected");
+        auto palm = fingers();
+        palm[0].confident = false;
+        require(r.update(palm, 32, 1, config).phase == pinch::Phase::Idle, "palm not discarded");
+        require(pinch::swipeDirection(r.movement()) == 0, "palm inherited a horizontal switch");
+
+        r.update(fingers(), 48, 1, config);
+        r.update(fingers(1, 1), 64, 1, config);
+        require(r.update(fingers(3), 80, 1, config).phase == pinch::Phase::Rejected, "jump not rejected");
+        require(pinch::swipeDirection(r.movement()) == 0, "rejected frame published a direction");
+    });
     test("wheel retains high resolution deltas proportionally", [] {
         pinch::WheelMotion a, b;
         a.add(120, 2, 15, 16);
@@ -485,6 +500,24 @@ int main() {
         require(!launch.mayLaunch(9000), "closed Magnifier reopens from the timer");
         launch.resetAttempts(); require(!launch.mayLaunch(10000), "resume or settings reopened closed Magnifier");
         launch.request(); require(launch.mayLaunch(10000), "fresh pinch cannot reopen Magnifier");
+    });
+    test("fresh wheel or pinch input preserves the last launch cooldown", [] {
+        pinch::NativeLaunchPolicy launch;
+        launch.attempted(6000);
+        launch.request();
+        require(!launch.mayLaunch(6001), "fresh input bypassed the failed launch cooldown");
+        launch.request();
+        require(!launch.mayLaunch(7499), "an input burst bypassed the launch cooldown");
+        require(launch.mayLaunch(7500), "fresh input postponed the retry past its deadline");
+    });
+    test("an intentional close can be reopened immediately by fresh input", [] {
+        pinch::NativeLaunchPolicy launch;
+        launch.attempted(6000);
+        launch.observe(true, true);
+        require(launch.observe(false, false), "close of a working Magnifier not observed");
+        require(!launch.mayLaunch(6050), "close reopened Magnifier automatically");
+        launch.request();
+        require(launch.mayLaunch(6050), "a deliberate reopen was throttled as a failure");
     });
     test("renderer rebuild is not a native process exit", [] {
         pinch::NativeLaunchPolicy launch; launch.observe(true, true);

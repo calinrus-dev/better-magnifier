@@ -1,6 +1,6 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.4.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.5.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 

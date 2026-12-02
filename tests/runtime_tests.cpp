@@ -835,6 +835,56 @@ int wmain(int argc, wchar_t** argv) {
                 "an exit/reset waits for a genuine finger release and cannot resurrect a cold pinch after Win Esc");
     }
     {
+        HostFixture fixture(195, {1, 0, 0}); prepareColdPinch(fixture); beginColdPinch(fixture);
+        auto& host = fixture.host;
+        const HANDLE second = reinterpret_cast<HANDLE>(0x22);
+        runtime::HostTestAccess::restart(host);
+        fixture.record.magnifierReady = 1;
+        runtime::HostTestAccess::frame(host, second, {}, 1032);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1048);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.2), 1064);
+        require(host.statistics().pinches == 1 && fixture.record.requestedSequence == 0,
+                "release on a different touchpad cannot revive a cancelled three-finger pinch");
+        runtime::HostTestAccess::frame(host, second, pinchContacts(1), 1080);
+        runtime::HostTestAccess::frame(host, second, pinchContacts(1.1), 1096);
+        require(host.statistics().pinches == 2 && fixture.record.requestedSequence > 0,
+                "a fresh pinch on a second touchpad works while the first one awaits release");
+        runtime::HostTestAccess::frame(host, second, {}, 1112);
+        runtime::HostTestAccess::frame(host, pinchDevice, {}, 1128);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1), 1144);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1160);
+        require(host.statistics().pinches == 3, "the original touchpad accepts fresh gestures after its own release");
+    }
+    {
+        HostFixture fixture(195, {1, 0, 0}); prepareColdPinch(fixture); beginColdPinch(fixture);
+        auto& host = fixture.host;
+        runtime::HostTestAccess::lock(host);
+        runtime::HostTestAccess::frame(host, pinchDevice, {}, 1032);
+        runtime::HostTestAccess::frame(host, reinterpret_cast<HANDLE>(0x22), {{1, {50, 30}}}, 1048);
+        runtime::HostTestAccess::unlock(host);
+        fixture.record.magnifierReady = 1;
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1), 1064);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1080);
+        require(host.statistics().pinches == 2 && fixture.record.requestedSequence > 0,
+                "a release while locked is remembered despite a resting finger on a different touchpad");
+    }
+    {
+        HostFixture fixture(195, {1, 0, 0}); prepareColdPinch(fixture);
+        auto& host = fixture.host;
+        runtime::HostTestAccess::lock(host);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1), 1000);
+        runtime::HostTestAccess::unlock(host);
+        fixture.record.magnifierReady = 1;
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1016);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.2), 1032);
+        require(host.statistics().pinches == 0 && !fixture.record.requestedSequence,
+                "a gesture that started while locked cannot become a zoom when the session unlocks");
+        runtime::HostTestAccess::frame(host, pinchDevice, {}, 1048);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1), 1064);
+        runtime::HostTestAccess::frame(host, pinchDevice, pinchContacts(1.1), 1080);
+        require(host.statistics().pinches == 1, "lifting after unlock enables the first fresh pinch");
+    }
+    {
         HostFixture fixture(196, {1, 0, 0}); prepareColdPinch(fixture); beginColdPinch(fixture);
         InterlockedIncrement(&fixture.record.nativeCommands); fixture.record.magnifierReady = 1;
         runtime::HostTestAccess::tick(fixture.host, 1100);

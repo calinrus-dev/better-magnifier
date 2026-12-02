@@ -11,6 +11,11 @@ Review date: 2 December 2026.
 
 Physical pinch, wheel feel, mixed-DPI displays and recovery across a real suspend/resume require separate hardware checks.
 
+## 1.5.0 status
+
+- On the same Windows 11 x64 system, all 1,133 C++ checks passed: 64 mouse, 80 core, 181 runtime/ABI, 122 broker, 446 native adapter, 27 gate, 14 launch feedback and 199 keyboard hold. The PowerShell rollback, settings and installer lock tests also passed.
+- New regressions exercise rejected contact frames after a horizontal swipe, repeated input after a failed Magnifier launch, deliberate close/reopen, device-specific release and gestures held across unlock. Tests use simulated contacts and clocks.
+
 ## 1.4.0 status
 
 - On Windows 11 25H2 x64 (26200.9974) with Windhawk 1.7.3, the regular build passed all 1,124 C++ checks with warnings treated as errors: 64 mouse, 77 core, 175 runtime/ABI, 122 broker, 446 native adapter, 27 gate, 14 launch feedback and 199 keyboard hold.

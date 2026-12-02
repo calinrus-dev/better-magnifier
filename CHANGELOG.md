@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 — 2026-12-02
+
+- A rejected touchpad frame cannot reuse the direction of a previous horizontal swipe and switch windows.
+- Repeated pinch or wheel input respects the 1.5-second delay after Magnifier fails to start. An intentional close still allows a new gesture to reopen it immediately.
+- Cancelled gestures must be released on the originating touchpad. A second touchpad can start a fresh pinch independently. Fingers held across unlock must be lifted before zoom resumes.
+
 ## 1.4.0 — 2026-12-02
 
 - Failed upgrades restore the previous mod configuration and files. A failed first install removes the new mod key and DLL.

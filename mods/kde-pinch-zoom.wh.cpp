@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         1.4.0
+// @version         1.5.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -270,9 +270,10 @@ public:
         if (!sawReady_ && !cleanExit) return false;
         sawReady_ = false;
         requested_ = false;
+        attempted_ = false; // A deliberate close permits a fresh gesture to reopen immediately.
         return true;
     }
-    void request() { requested_ = true; attempts_ = 0; lastAttempt_ = 0; }
+    void request() { requested_ = true; attempts_ = 0; }
     void resetAttempts() { attempts_ = 0; } // Preserve an intentional close.
     bool mayLaunch(std::uint64_t now) const {
         return requested_ && attempts_ < 3 && (!attempted_ || (now >= lastAttempt_ && now - lastAttempt_ >= 1500));
@@ -362,7 +363,8 @@ class Recognizer {
 public:
     void reset() { phase_ = Phase::Idle; }
     Phase phase() const { return phase_; }
-    Point movement() const { return movement_; }
+    // Only a classified swipe can supply a direction for window switching.
+    Point movement() const { return phase_ == Phase::Swipe ? movement_ : Point{}; }
     void adoptZoom(double zoom) {
         if (std::isfinite(zoom) && zoom >= 1) zoom_ = zoom;
     }
@@ -596,6 +598,7 @@ public:
 };
 
 inline int swipeDirection(Point movement) {
+    if (movement.x == 0 && movement.y == 0) return 0;
     if (std::abs(movement.x) > std::abs(movement.y) * 1.25) return movement.x < 0 ? -1 : 1;
     return movement.y < 0 ? -2 : 2;
 }
@@ -1989,6 +1992,7 @@ struct Device {
     pinch::FrameTiming timing;
     std::optional<std::uint32_t> frameScan;
     unsigned activeContacts = 0;
+    bool waitForRelease = false;
     bool waitingForNative = false;
     double pendingPinchRadius = 0, pendingPinchRatio = 1;
     std::optional<double> coldPinchSeed;
@@ -2845,7 +2849,6 @@ class Host {
     bool sessionSnapshot_ = false;
     decltype(&WTSQuerySessionInformationW) querySession_ = WTSQuerySessionInformationW;
     decltype(&WTSFreeMemory) freeSession_ = WTSFreeMemory;
-    bool waitForRelease_ = false;
     bool wtsRegistered_ = false;
     bool inputRegistered_ = false;
     std::uint64_t lastTick_ = 0;
@@ -3081,13 +3084,6 @@ class Host {
         if (state.wheelActive != active) InterlockedExchange(&state.wheelActive, active);
     }
 
-    bool contactsDown() const {
-        return std::any_of(devices_.begin(), devices_.end(), [](const auto& entry) { return entry.second.activeContacts != 0; });
-    }
-    void restartGestureTracking() {
-        waitForRelease_ = contactsDown();
-        resetGestures();
-    }
     void applyColdPinch(std::uint64_t now) {
         auto* state = bridge_.get();
         for (auto& [id, dev] : devices_) {
@@ -3204,16 +3200,13 @@ class Host {
             disarmZoomMode();
             coldWheelDelta_ = 0; windowWheel_.reset();
             zoom_.restore();
-            restartGestureTracking(); // Wait for release only if contacts were down.
+            restartGestureTracking();
             if (auto* state = bridge_.get()) {
                 InterlockedExchange(&state->appliedSequence, state->requestedSequence);
                 InterlockedExchange(&state->pendingCommand, 0);
                 InterlockedIncrement(&state->zoomRevision); // Reject old queued input.
             }
         } else {
-            // If a release was observed while inactive, do not discard the first
-            // new three-finger gesture after unlocking/resuming.
-            waitForRelease_ = waitForRelease_ && contactsDown();
             nativeLaunch_.resetAttempts();
         }
         bridge_.configure(interactiveConfig());
@@ -3289,12 +3282,13 @@ class Host {
         }
     }
 
-    void resetGestures() {
+    void restartGestureTracking() {
         cancelWheel();
         bridge_.publish(pinch::Phase::Idle, false, touchpadGateEnabled());
         activeDevice_ = nullptr;
         for (auto& [id, dev] : devices_) {
             (void)id;
+            dev.waitForRelease = dev.activeContacts >= 3;
             dev.recognizer.reset();
             dev.assembler.reset();
             dev.waitingForNative = false;
@@ -3352,7 +3346,6 @@ class Host {
         } else {
             unregisterTouchpadInput();
             devices_.clear();
-            waitForRelease_ = false;
         }
 
         mouseInput_.configure(config_, sessionActive_ && !paused_);
@@ -3466,14 +3459,13 @@ class Host {
             dev.coldPinchSeed.reset(); dev.waitingForNative = false;
             dev.pendingPinchRadius = 0; dev.pendingPinchRatio = 1;
         }
-        if (paused_ || !sessionActive_ || !touchpadInputSelected() || !config_.keyboardInterop) {
-            bridge_.publish(pinch::Phase::Idle, false, false);
+        if (dev.waitForRelease) {
+            if (dev.activeContacts < 3) dev.waitForRelease = false;
             return;
         }
-        if (waitForRelease_) {
-            if (dev.activeContacts < 3) {
-                waitForRelease_ = false;
-            }
+        if (paused_ || !sessionActive_ || !touchpadInputSelected() || !config_.keyboardInterop) {
+            dev.waitForRelease = dev.activeContacts >= 3;
+            bridge_.publish(pinch::Phase::Idle, false, false);
             return;
         }
         if (activeDevice_ && activeDevice_ != handle) return;
@@ -3717,7 +3709,7 @@ class Host {
                                                   [](const auto& entry) { return entry.second.valid; });
                 if (w == GIDC_REMOVAL &&
                     (host->activeDevice_ == changedDevice || (removedValid && (!host->activeDevice_ || !anyValid)))) {
-                    host->resetGestures();
+                    host->restartGestureTracking();
                     host->zoom_.restore();
                     host->bridge_.syncNative();
                 }
@@ -3726,8 +3718,7 @@ class Host {
             case WM_DISPLAYCHANGE:
                 host->wheelFramePeriod_ = 0;
                 host->zoom_.restore();
-                host->resetGestures();
-                host->waitForRelease_ = true;
+                host->restartGestureTracking();
                 return 0;
             case WM_TIMER: {
                 const auto now = GetTickCount64();
