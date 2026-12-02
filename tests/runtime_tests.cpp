@@ -78,7 +78,7 @@ struct HostTestAccess {
     static void rejectZoomTarget(Host& host) {
         host.zoom_.useTestBackend(readView, writeView, failReadCursor);
     }
-    static void input(Host& host, int delta, LONG epoch, ULONGLONG now) { host.wheelInput(delta, epoch, now); }
+    static void input(Host& host, int delta, LONG epoch, ULONGLONG now) { host.wheelInput(delta, epoch, now, now); }
     static void tick(Host& host, ULONGLONG now) { host.render(now); }
     static void toggleZoom(Host& host, ULONGLONG now) { host.toggleZoomMode(now); }
     static void resetMouse(Host& host) { host.resetFromMouse(); }
@@ -747,6 +747,18 @@ int wmain(int argc, wchar_t** argv) {
                 "fresh fine input after a cold-start stall cannot revive an expired full notch");
     }
     {
+        HostFixture fixture(215);
+        auto& record = fixture.record;
+        runtime::HostTestAccess::nativeBackend(fixture.host, record);
+        record.magnifierReady = 0;
+        bridge::enqueueWheel(&record, 120, record.inputRevision, 1000);
+        runtime::HostTestAccess::tick(fixture.host, 1190);
+        record.magnifierReady = 1;
+        runtime::HostTestAccess::tick(fixture.host, 2501);
+        require(!record.requestedSequence && !runtime::HostTestAccess::active(fixture.host),
+                "late receipt cannot extend a startup notch beyond 1500 ms from capture");
+    }
+    {
         HostFixture fixture(220);
         auto& record = fixture.record; auto& host = fixture.host;
         record.magnifierReady = 0;
@@ -982,6 +994,32 @@ int wmain(int argc, wchar_t** argv) {
         require(windowRequests == 2 && requestedWindow == reinterpret_cast<HWND>(3) && runtime::HostTestAccess::windowPending(fixture.host, 3032) == 1, "host confirms first then dispatches second asynchronous step exactly once");
         foreground = requestedWindow; runtime::HostTestAccess::tick(fixture.host, 3048);
         require(!runtime::HostTestAccess::windowPending(fixture.host, 3048) && windowRequests == 2, "second foreground acknowledgement drains two-notch queue");
+    }
+    {
+        resetWindows(); runtime::WindowSwitcher backend; HostFixture fixture(212);
+        runtime::HostTestAccess::windows(fixture.host, backend);
+        bridge::enqueueWindowWheel(&fixture.record, -240, 1000);
+        runtime::HostTestAccess::tick(fixture.host, 1190);
+        require(windowRequests == 1, "a late frame can still dispatch a fresh window-switch notch");
+        runtime::HostTestAccess::tick(fixture.host, 1210);
+        require(windowRequests == 1 && !runtime::HostTestAccess::windowPending(fixture.host, 1210),
+                "remaining window switches expire from capture even if the host consumed the burst late");
+    }
+    {
+        HostFixture fixture(212, {1, 0, 0}); auto& record = fixture.record;
+        runtime::HostTestAccess::nativeBackend(fixture.host, record);
+        record.pendingCommand = 1;
+        bridge::enqueueWheel(&record, 120, record.inputRevision, 1000);
+        runtime::HostTestAccess::tick(fixture.host, 1190);
+        require(!record.requestedSequence && runtime::HostTestAccess::active(fixture.host),
+                "a native command can hold a fresh wheel movement before submission");
+        record.pendingCommand = 0;
+        runtime::HostTestAccess::tick(fixture.host, 1210);
+        require(!record.requestedSequence && !runtime::HostTestAccess::active(fixture.host),
+                "unblocking the native renderer cannot replay wheel input over 200 ms after capture");
+        bridge::enqueueWheel(&record, 120, record.inputRevision, 1211);
+        runtime::HostTestAccess::tick(fixture.host, 1211);
+        require(record.requestedSequence == 1, "a fresh wheel tick still zooms after a stale movement expired");
     }
     {
         HostFixture fixture(210, {1, 0, 0}); auto& record = fixture.record; auto& host = fixture.host;

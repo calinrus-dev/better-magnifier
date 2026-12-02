@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         1.6.0
+// @version         1.7.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -3014,7 +3014,7 @@ class Host {
             } // A new generation already published by native keys keeps its own pending input.
         }
     }
-    void wheelInput(int delta, LONG revision, std::uint64_t now) {
+    void wheelInput(int delta, LONG revision, std::uint64_t now, std::uint64_t captured) {
         auto* state = bridge_.get();
         if (!delta || !state || !zoomInputEnabled() || !config_.mouseWheelEnabled() ||
             state->nativeViewMode == 1 || state->nativeViewMode == 3) return;
@@ -3027,7 +3027,7 @@ class Host {
             if (now > coldWheelDeadline_) coldWheelDelta_ = 0;
             coldWheelDelta_ = static_cast<int>(std::clamp<std::int64_t>(
                 static_cast<std::int64_t>(coldWheelDelta_) + delta, -120, 120));
-            coldWheelDeadline_ = now + 1500;
+            coldWheelDeadline_ = captured + 1500;
             coldWheelCommands_ = state->nativeCommands;
             return;
         }
@@ -3044,7 +3044,7 @@ class Host {
                                  bridge::pendingLevel(*state);
         const double base = pinchQueued ? state->requestedLevel / 10000.0 : zoom_.current();
         wheel_.add(delta, base, config_.wheelStep, config_.maxZoom);
-        wheelDeadline_ = now + 200;
+        wheelDeadline_ = captured + 200;
     }
     void renderWheel(bridge::Record& state, std::uint64_t now) {
         const LONG epoch = InterlockedCompareExchange(&state.inputRevision, 0, 0);
@@ -3062,13 +3062,13 @@ class Host {
             if (now > coldWheelDeadline_ || !enabled || coldWheelCommands_ != state.nativeCommands) coldWheelDelta_ = 0;
             else if (bridge_.magnifierAvailable()) {
                 const int delta = std::exchange(coldWheelDelta_, 0);
-                wheelInput(delta, epoch, now);
+                wheelInput(delta, epoch, now, now);
             }
         }
         const auto packet = static_cast<std::uint64_t>(InterlockedExchange64(&state.wheelPacket, 0));
-        const auto captured = static_cast<std::uint64_t>(InterlockedCompareExchange64(&state.wheelTime, 0, 0));
-        if (pinch::wheelDelta(packet) && (captured >= now || now - captured <= 200))
-            wheelInput(pinch::wheelDelta(packet), static_cast<LONG>(pinch::wheelRevision(packet)), now);
+        const auto captured = std::min(now, static_cast<std::uint64_t>(InterlockedCompareExchange64(&state.wheelTime, 0, 0)));
+        if (pinch::wheelDelta(packet) && now - captured <= 200)
+            wheelInput(pinch::wheelDelta(packet), static_cast<LONG>(pinch::wheelRevision(packet)), now, captured);
         const auto outstanding = [&]() {
             return state.requestedSequence != state.appliedSequence && state.requestInputRevision == wheelRevision_ &&
                    state.requestSource == static_cast<LONG>(bridge::InputSource::Wheel);
@@ -3143,10 +3143,10 @@ class Host {
         if (auto* state = bridge_.get()) {
             if (deliverInput) renderWheel(*state, now);
             const auto windowPacket = static_cast<std::uint64_t>(InterlockedExchange64(&state->windowWheelPacket, 0));
-            const auto windowTime = static_cast<std::uint64_t>(InterlockedCompareExchange64(&state->windowWheelTime, 0, 0));
+            const auto windowTime = std::min(now, static_cast<std::uint64_t>(InterlockedCompareExchange64(&state->windowWheelTime, 0, 0)));
             const bool windowInput = zoomInputEnabled() && config_.mouseControls && config_.winWheel && config_.wheelWindowSwitch;
-            if (windowInput && (windowTime >= now || now - windowTime <= 200))
-                windowWheel_.offer(pinch::wheelDelta(windowPacket), now);
+            if (windowInput && now - windowTime <= 200)
+                windowWheel_.offer(pinch::wheelDelta(windowPacket), windowTime);
             else if (!windowInput) windowWheel_.reset();
             windowSwitcher_->poll(now);
             if (windowTicket_) {

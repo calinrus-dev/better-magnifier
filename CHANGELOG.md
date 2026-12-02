@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 — 2026-12-02
+
+- Wheel events retain their original capture time. A delayed host discards expired zoom and window-switch input after 200 ms. The cold-start window also expires 1.5 seconds after capture. Fresh input keeps working after a stall.
+
 ## 1.6.0 — 2026-12-02
 
 - Hybrid touchpad reports now keep their scan time with the assembled frame. Continuations from different scans are discarded even when the first packet omits its timestamp. Untimed frames use the local clock for pinch acceleration.
