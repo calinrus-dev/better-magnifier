@@ -4,7 +4,7 @@
 // @name:es-ES      Better Magnifier
 // @description     Continuous desktop zoom on Windows Magnifier: touchpad pinch, smooth wheel and keyboard
 // @description:es-ES Zoom continuo del escritorio sobre la Lupa de Windows: pellizco en touchpad, rueda fluida y teclado
-// @version         1.3.0
+// @version         1.4.0
 // @author          calinrus-dev
 // @github          https://github.com/calinrus-dev
 // @homepage        https://github.com/calinrus-dev/better-magnifier
@@ -1136,9 +1136,14 @@ inline bool pinchFrameFresh(Record& record, std::uint64_t now) {
     const auto captured = static_cast<std::uint64_t>(InterlockedCompareExchange64(&record.pinchFrameTime, 0, 0));
     return captured && (captured > now || now - captured <= pinch::kPinchFrameTimeoutMs);
 }
-inline bool heartbeatFresh(Record& record, std::uint64_t now = GetTickCount64()) {
+inline std::optional<std::uint64_t> heartbeatAge(Record& record, std::uint64_t now = GetTickCount64()) {
     const auto heartbeat = static_cast<std::uint64_t>(InterlockedCompareExchange64(&record.heartbeat, 0, 0));
-    return heartbeat && (heartbeat >= now || now - heartbeat <= 250);
+    if (!heartbeat) return std::nullopt;
+    return heartbeat >= now ? 0 : now - heartbeat;
+}
+inline bool heartbeatFresh(Record& record, std::uint64_t now = GetTickCount64()) {
+    const auto age = heartbeatAge(record, now);
+    return age && *age <= 250;
 }
 // The mouse broker and native UI can produce wheel input. The host consumes one bounded
 // packet per frame; no per-delta posted messages can starve WM_TIMER.
@@ -3980,10 +3985,11 @@ int wmain(int argc, wchar_t** argv) {
         bridge::Mapping mapping;
         if (!mapping.open()) return 1;
         const auto* record = mapping.get();
-        std::printf("Native gate: %s; shellPid=%ld; hostEnabled=%ld; phase=%ld; lastNativeGesture=%ld; heartbeatAgeMs=%llu\n",
+        const auto heartbeatAge = bridge::heartbeatAge(*mapping.get());
+        std::printf("Native gate: %s; shellPid=%ld; hostEnabled=%ld; phase=%ld; lastNativeGesture=%ld; heartbeatAgeMs=%lld\n",
                     mapping.gateAvailable() ? "READY" : "NOT LOADED", record->shellPid,
                     record->enabled, record->phase, record->reserved,
-                    static_cast<unsigned long long>(GetTickCount64() - record->heartbeat));
+                    heartbeatAge ? static_cast<long long>(*heartbeatAge) : -1LL);
         runtime::Zoom inspector;
         if (inspector.initialize()) {
             double actualZoom = inspector.rendered();

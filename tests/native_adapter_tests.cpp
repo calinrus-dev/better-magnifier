@@ -1231,8 +1231,13 @@ int wmain() {
         // 8. heartbeatFresh tolerates +1 ms cross-core clock skew without unsigned underflow.
         bridge::Record hb{};
         hb.heartbeat = 1001;
+        require(bridge::heartbeatAge(hb, 1000) == 0 && bridge::heartbeatAge(hb, 1251) == 250,
+                "status reports a bounded heartbeat age when the host updates during sampling");
         require(bridge::heartbeatFresh(hb, 1000) && !bridge::heartbeatFresh(hb, 1252),
                 "heartbeatFresh tolerates +1 ms future skew and expires after 250 ms");
+        hb.heartbeat = 0;
+        require(!bridge::heartbeatAge(hb, 1000) && !bridge::heartbeatFresh(hb, 1000),
+                "a missing heartbeat has no age and cannot mark the host ready");
 
         magnifier::getOption = origGetOption;
         magnifier::readTransform = origReadTransform;

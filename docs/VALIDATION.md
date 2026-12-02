@@ -1,6 +1,20 @@
 # Validation
 
-Review date: 1 December 2026.
+Review date: 2 December 2026.
+
+## Stabilization plan
+
+| Milestone | Work | Acceptance check |
+|---|---|---|
+| 1.4.0 | Make installation and failure recovery predictable. Correct heartbeat diagnostics. | Exercise failed first installs and upgrades in isolation. Build the Windows x64 DLL and run the complete suite. Verify the source and DLL against the manifest inside the release package. |
+| 1.5.0 | Fix reproducible gesture and input lifecycle faults. | Reproduce each fault with simulated input, then run the regression and full suite. After upgrade, check the installed version, hashes and the live status of Explorer and Magnifier. |
+
+Physical pinch, wheel feel, mixed-DPI displays and recovery across a real suspend/resume require separate hardware checks.
+
+## 1.4.0 status
+
+- On Windows 11 25H2 x64 (26200.9974) with Windhawk 1.7.3, the regular build passed all 1,124 C++ checks with warnings treated as errors: 64 mouse, 77 core, 175 runtime/ABI, 122 broker, 446 native adapter, 27 gate, 14 launch feedback and 199 keyboard hold.
+- Installer tests use an in-memory registry and temporary files. They cover failure before registry setup, a failed first install and upgrades with or without prior settings. They also cover two updates in the same second, a backwards clock adjustment and a second installer competing for the lock.
 
 ## 1.3.0 status
 

@@ -23,6 +23,7 @@ $parseErrors = $null
 [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'install-local.ps1'),
     [ref]$parseTokens, [ref]$parseErrors) | Out-Null
 if ($parseErrors.Count) { throw ($parseErrors | ForEach-Object { $_.Message } | Out-String) }
+& (Join-Path $projectRoot 'tests\installer_rollback_tests.ps1')
 
 function Invoke-Compile([string]$Name, [string[]]$Arguments) {
     # Response files preserve C++ string macro quotes even in Windows PowerShell 5.1.

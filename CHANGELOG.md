@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 — 2026-12-02
+
+- Failed upgrades restore the previous mod configuration and files. A failed first install removes the new mod key and DLL.
+- Windhawk receives a distinct settings change marker after all preferences have been saved, including for two updates in the same second.
+- Concurrent installers for this mod are rejected while installation or recovery is in progress.
+- The diagnostic host reports a zero heartbeat age when a host update overlaps sampling. An unavailable heartbeat is reported as `-1` milliseconds.
+- Includes the fixes made after 1.3.0 for loading Magnifier, preserving touchpad settings across unlock, and unloading the previous mod.
+
 ## 1.3.0 — 2026-12-01
 
 - Renamed back to **Better Magnifier**. Local installs preserve `local@kde-pinch-zoom` and existing zoom/input settings.

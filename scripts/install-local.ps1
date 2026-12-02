@@ -29,14 +29,69 @@ $copiedNewDll = $false
 $installedDll = $null
 $legacyKey = $null
 $legacyDisabled = $null
+$legacyChanged = $false
+$installLock = $null
+$anotherInstall = $false
+function Enter-InstallLock {
+    param([string]$Name)
+    $mutex = [Threading.Mutex]::new($false, $Name)
+    try {
+        if ($mutex.WaitOne(0)) { return $mutex }
+    } catch [Threading.AbandonedMutexException] {
+        # Windows transfers ownership to this thread when the former installer died.
+        return $mutex
+    }
+    $mutex.Dispose()
+}
 function Save-Values($RegistryKey) {
     $saved = @{}
     if ($null -ne $RegistryKey) {
         foreach ($name in $RegistryKey.GetValueNames()) {
-            $saved[$name] = @{ Value = $RegistryKey.GetValue($name); Kind = $RegistryKey.GetValueKind($name) }
+            $saved[$name] = @{ Value = $RegistryKey.GetValue($name, $null, 'DoNotExpandEnvironmentNames'); Kind = $RegistryKey.GetValueKind($name) }
         }
     }
     return $saved
+}
+function Undo-ModInstall {
+    if ($modified) {
+        $key.SetValue('Disabled', 1, 'DWord')
+        $key.Flush()
+        if ($null -ne $previous) {
+            Restore-Values $key $previous 'Disabled'
+            if ($null -ne $previousSettings) {
+                $restoreSettings = $key.CreateSubKey('Settings', $true)
+                try { Restore-Values $restoreSettings $previousSettings } finally { $restoreSettings.Close() }
+            } else {
+                $key.DeleteSubKey('Settings', $false)
+            }
+        }
+        if ($sourceChanged) {
+            if ($null -ne $previousSource) {
+                [IO.File]::WriteAllBytes($sourceDestination, $previousSource)
+            } elseif (Test-Path -LiteralPath $sourceDestination -PathType Leaf) {
+                Remove-Item -LiteralPath $sourceDestination
+            }
+        }
+        if ($legacyChanged) {
+            if ($null -eq $legacyDisabled) { $legacyKey.DeleteValue('Disabled', $false) }
+            else { $legacyKey.SetValue('Disabled', $legacyDisabled, 'DWord') }
+            $legacyKey.Flush()
+        }
+        if ($null -eq $previous) {
+            # First install: return to the original absence of this mod.
+            $key.Close()
+            $machine.DeleteSubKeyTree($registryPath, $false)
+        } else {
+            if ($previous.ContainsKey('Disabled')) {
+                $key.SetValue('Disabled', $previous['Disabled'].Value, $previous['Disabled'].Kind)
+            } else { $key.DeleteValue('Disabled', $false) }
+            $key.Flush()
+        }
+    }
+    # Staging happens before registry changes. It also needs undoing if host inspection fails.
+    if ($copiedNewDll -and (Test-Path -LiteralPath $installedDll -PathType Leaf)) {
+        Remove-Item -LiteralPath $installedDll -Force
+    }
 }
 function Restore-Values($RegistryKey, $Saved, [string]$Skip = $null) {
     foreach ($name in $RegistryKey.GetValueNames()) {
@@ -45,6 +100,12 @@ function Restore-Values($RegistryKey, $Saved, [string]$Skip = $null) {
     foreach ($name in $Saved.Keys) {
         if (!$Skip -or $name -ne $Skip) { $RegistryKey.SetValue($name, $Saved[$name].Value, $Saved[$name].Kind) }
     }
+}
+function Set-SettingsChangeTime($RegistryKey, [long]$UnixSeconds = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) {
+    $stamp = $UnixSeconds -band [int]::MaxValue
+    $priorStamp = $RegistryKey.GetValue('SettingsChangeTime', -1)
+    if ($priorStamp -ge $stamp) { $stamp = ([long]$priorStamp + 1) -band [int]::MaxValue }
+    $RegistryKey.SetValue('SettingsChangeTime', [int]$stamp, 'DWord')
 }
 function Get-LoadedModLibraries([int]$Session, [string[]]$ProcessNames) {
     $processes = Get-Process -Name $ProcessNames -ErrorAction SilentlyContinue
@@ -78,6 +139,11 @@ try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Windhawk stores machine-wide mods in HKLM. Run this script as administrator.'
+    }
+    $installLock = Enter-InstallLock 'Global\Windhawk.local-kde-pinch-zoom.install'
+    if ($null -eq $installLock) {
+        $anotherInstall = $true
+        throw 'Another Better Magnifier install or disable is in progress. Retry when it finishes.'
     }
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
     if ($Disable) {
@@ -122,8 +188,9 @@ try {
         if ($null -ne $existing) {
             $previous = Save-Values $existing
             $existingSettings = $existing.OpenSubKey('Settings')
-            $previousSettings = Save-Values $existingSettings
-            if ($existingSettings) { $existingSettings.Close() }
+            if ($existingSettings) {
+                try { $previousSettings = Save-Values $existingSettings } finally { $existingSettings.Close() }
+            }
             $existing.Close()
         }
         $sourceDestination = Join-Path $sourcesPath ($modId + '.wh.cpp')
@@ -157,7 +224,6 @@ try {
         $key.SetValue('Include', ($includes -join '|'), 'String')
         $key.SetValue('Exclude', '', 'String')
         $key.SetValue('Version', $version, 'String')
-        $key.SetValue('SettingsChangeTime', [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(), 'DWord')
         $settings = $key.CreateSubKey('Settings', $true)
         try {
             $defaults = @{enabled=1; observeOnly=0; sensitivity=100; acceleration=35; invertPinch=0; threshold=3;
@@ -190,11 +256,14 @@ try {
             $legacyKey = $machine.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods\magnifier-headless', $true)
         }
         if ($legacyKey) {
-            $legacyDisabled = $legacyKey.GetValue('Disabled', 0)
-            if ($null -eq $key.GetValue('LegacyHeadlessWasDisabled', $null)) { $key.SetValue('LegacyHeadlessWasDisabled', $legacyDisabled, 'DWord') }
+            $legacyDisabled = $legacyKey.GetValue('Disabled', $null)
+            if ($null -eq $key.GetValue('LegacyHeadlessWasDisabled', $null)) { $key.SetValue('LegacyHeadlessWasDisabled', [int]$legacyDisabled, 'DWord') }
             $legacyKey.SetValue('Disabled', 1, 'DWord')
+            $legacyChanged = $true
             $legacyKey.Flush()
         }
+        # Windhawk reloads settings when this marker changes. Publish it after all preferences.
+        Set-SettingsChangeTime $key
         $key.SetValue('Disabled', 0, 'DWord')
         $key.Flush()
         Get-ChildItem -LiteralPath $modsPath -Filter ($modId + '_*.dll') -File -ErrorAction SilentlyContinue |
@@ -206,43 +275,25 @@ try {
     }
 } catch {
     $result.message = $_.Exception.Message
-    if ($modified -and $key) {
+    if ($modified -or $copiedNewDll) {
         try {
-            $key.SetValue('Disabled', 1, 'DWord')
-            $key.Flush()
-            if ($null -ne $previous) {
-                Restore-Values $key $previous 'Disabled'
-                $restoreSettings = $key.CreateSubKey('Settings', $true)
-                try { Restore-Values $restoreSettings $previousSettings } finally { $restoreSettings.Close() }
-            }
-            if ($sourceChanged) {
-                if ($null -ne $previousSource) {
-                    [IO.File]::WriteAllBytes($sourceDestination, $previousSource)
-                } elseif (Test-Path -LiteralPath $sourceDestination -PathType Leaf) {
-                    Remove-Item -LiteralPath $sourceDestination
-                }
-            }
-            if ($copiedNewDll -and $installedDll -and (Test-Path -LiteralPath $installedDll -PathType Leaf)) {
-                Remove-Item -LiteralPath $installedDll -Force -ErrorAction SilentlyContinue
-            }
-            if ($legacyKey -and $null -ne $legacyDisabled) {
-                $legacyKey.SetValue('Disabled', $legacyDisabled, 'DWord')
-                $legacyKey.Flush()
-            }
-            if ($null -ne $previous) {
-                if ($previous.ContainsKey('Disabled')) {
-                    $key.SetValue('Disabled', $previous['Disabled'].Value, $previous['Disabled'].Kind)
-                } else { $key.DeleteValue('Disabled', $false) }
-            }
-            $key.Flush()
+            Undo-ModInstall
             $result.rollback = 'Restored the previous mod configuration.'
-        } catch { $result.rollback = $_.Exception.Message }
+        } catch {
+            $result.rollback = $_.Exception.Message
+            Write-Warning "Rollback failed: $($result.rollback)"
+        }
     }
 } finally {
     if ($legacyKey) { $legacyKey.Close() }
     if ($null -ne $key) { $key.Close() }
     if ($null -ne $machine) { $machine.Close() }
-    [IO.File]::WriteAllText($resultPath, ($result | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    if (!$anotherInstall) {
+        try {
+            [IO.File]::WriteAllText($resultPath, ($result | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+        } catch { Write-Warning "Could not write $resultPath. $($_.Exception.Message)" }
+    }
+    if ($null -ne $installLock) { $installLock.ReleaseMutex(); $installLock.Dispose() }
 }
 Write-Output $result.message
 if (-not $result.success) { exit 1 }
