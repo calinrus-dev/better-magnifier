@@ -25,6 +25,12 @@ Each milestone has its own x64 build, automated suite, commit, tag and release p
 
 Physical pinch, wheel feel, mixed-DPI displays and recovery across a real suspend/resume require separate hardware checks.
 
+## 1.6.0–2.0.0 results
+
+- On Windows 11 25H2 x64 with Windhawk 1.7.3, the 1.6.0 build passed 1,135 C++ checks. Each build from 1.7.0 through 2.0.0 passed 1,141: 64 mouse, 82 core, 187 runtime/ABI, 122 broker, 446 native adapter, 27 gate, 14 launch feedback and 199 keyboard hold.
+- Installer regressions cover the handoff to Magnifier Headless using a simulated registry. The 2.0 verifier tests cover damaged and missing files, disabled registrations, missing components and an older DLL still loaded in Explorer.
+- Before the upgrade, the 2.0 verifier correctly rejected the installed 1.5.0 registration even though the Explorer host, gesture gate and Magnifier all reported ready.
+
 ## 1.5.0 status
 
 - On the same Windows 11 x64 system, all 1,133 C++ checks passed: 64 mouse, 80 core, 181 runtime/ABI, 122 broker, 446 native adapter, 27 gate, 14 launch feedback and 199 keyboard hold. The PowerShell rollback, settings and installer lock tests also passed.

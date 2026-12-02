@@ -24,6 +24,7 @@ $parseErrors = $null
     [ref]$parseTokens, [ref]$parseErrors) | Out-Null
 if ($parseErrors.Count) { throw ($parseErrors | ForEach-Object { $_.Message } | Out-String) }
 & (Join-Path $projectRoot 'tests\installer_rollback_tests.ps1')
+& (Join-Path $projectRoot 'tests\verify_install_tests.ps1')
 
 function Invoke-Compile([string]$Name, [string[]]$Arguments) {
     # Response files preserve C++ string macro quotes even in Windows PowerShell 5.1.
@@ -93,6 +94,7 @@ if ($SmokeZoom) {
     if ($LASTEXITCODE -ne 0) { throw "Zoom test failed ($LASTEXITCODE)." }
 }
 $buildInfo = @{ version=$version; sourceSha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash;
+    hostSha256=(Get-FileHash -LiteralPath $hostExe -Algorithm SHA256).Hash;
     dllSha256=(Get-FileHash -LiteralPath (Join-Path $buildPath 'kde-pinch-zoom.dll') -Algorithm SHA256).Hash }
 [IO.File]::WriteAllText((Join-Path $buildPath 'build-info.json'), ($buildInfo | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 Write-Host 'OK: recognizer, runtime/ABI, diagnostic host and Windhawk x64 DLL.'

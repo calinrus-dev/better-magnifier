@@ -1,6 +1,6 @@
 # Better Magnifier reference
 
-[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.9.0) · [Validation](VALIDATION.md)
+[Home](../README.md) · [Downloads](https://github.com/calinrus-dev/better-magnifier/releases/tag/v2.0.0) · [Validation](VALIDATION.md)
 
 ## Local install and update
 
@@ -75,6 +75,8 @@ Run from the x64 package folder:
 Check for **Native gate: READY** and **Windows Magnifier: READY**. `actualZoom` is the level reported by Magnifier (or the active monitor on per-monitor builds). `--reset` requests 100 %. Resolution values `1` and `2` mean verified local profile and symbol resolution, respectively.
 
 To inspect HID reports and count gestures for 30 seconds, run `.\build\pinch-zoom-host.exe --diagnose --seconds 30` with the Windhawk host disabled. Diagnostics count reports without storing finger coordinates.
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-install.ps1` from the extracted x64 package to compare the registered version and library name and the installed source and DLL hashes with the package manifest. The check runs without administrator privileges and reports whether Windhawk has the mod enabled. A disabled installation with matching files passes. Add `-RequireRunning` to also verify the packaged diagnostic host and require Explorer, the gesture gate and Magnifier to report ready with zero bridge and Magnifier errors. Use 64-bit PowerShell for this option. It also checks that the reported Explorer process belongs to the current session and has loaded the expected DLL from the Windhawk directory. A failed check exits with a nonzero code.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-performance.ps1

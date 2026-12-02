@@ -2,7 +2,7 @@
 
 Continuous desktop zoom for Windows 10 and 11 x64 on top of the native Magnifier. Windhawk mod inspired by KWin: three-finger pinch, mouse wheel or keyboard.
 
-[**Download 1.9.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v1.9.0) · [Settings & diagnostics](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
+[**Download 2.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v2.0.0) · [Settings & diagnostics](docs/REFERENCE.md) · [Validation](docs/VALIDATION.md)
 
 [![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml)
 
@@ -17,15 +17,21 @@ Continuous desktop zoom for Windows 10 and 11 x64 on top of the native Magnifier
 
 ## Install
 
-**From Windhawk.** Download [better-magnifier.wh.cpp](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.9.0/better-magnifier.wh.cpp), choose **Create a New Mod**, replace the template and compile. Upgrading an older install edits the existing mod in place; the Windhawk mod ID (`local@kde-pinch-zoom`) is kept for upgrade compatibility.
+**From Windhawk.** Download [better-magnifier.wh.cpp](https://github.com/calinrus-dev/better-magnifier/releases/download/v2.0.0/better-magnifier.wh.cpp), choose **Create a New Mod**, replace the template and compile. Upgrading an older install edits the existing mod in place; the Windhawk mod ID (`local@kde-pinch-zoom`) is kept for upgrade compatibility.
 
-**Prebuilt x64 package.** Extract [better-magnifier-1.9.0-windows-x64.zip](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.9.0/better-magnifier-1.9.0-windows-x64.zip) ([SHA256SUMS.txt](https://github.com/calinrus-dev/better-magnifier/releases/download/v1.9.0/SHA256SUMS.txt)) and run from an elevated PowerShell:
+**Prebuilt x64 package.** Extract [better-magnifier-2.0.0-windows-x64.zip](https://github.com/calinrus-dev/better-magnifier/releases/download/v2.0.0/better-magnifier-2.0.0-windows-x64.zip) ([SHA256SUMS.txt](https://github.com/calinrus-dev/better-magnifier/releases/download/v2.0.0/SHA256SUMS.txt)) and run from an elevated PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1
 ```
 
 Preserves existing settings, accepts component/border flags, and rolls back if Windhawk is still unloading the previous DLL. See [local install and update](docs/REFERENCE.md#local-install-and-update).
+
+To check the installed version and files, run the following command from the extracted x64 package. Add `-RequireRunning` with Magnifier open to check the running components as well.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-install.ps1
+```
 
 ## Controls
 

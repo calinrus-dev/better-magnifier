@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0 — 2026-12-02
+
+- The Windows package includes a read-only installation verifier. It checks the registered version and library, compares the installed source and DLL with the release manifest, and can confirm that Explorer, the gesture gate and Magnifier are running. Existing installations retain their Windhawk mod ID and preferences.
+- The Windows build and artifact upload now use GitHub Actions that target the runner's Node.js 24 runtime.
+
 ## 1.9.0 — 2026-12-02
 
 - The diagnostic host provides `--status-json` for checking Explorer, the gesture gate and Magnifier independently. A stopped host can be inspected without creating a shared mapping, starting Magnifier or changing the zoom level.
