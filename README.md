@@ -2,9 +2,13 @@
 
 Control Windows’ full-screen Magnifier with a three-finger pinch, the mouse wheel or the keyboard. Better Magnifier is a Windhawk mod for x64 Windows. Windows renders the desktop and tracks the pointer and text cursor.
 
+I built Better Magnifier because I have retinitis pigmentosa and rely on Windows Magnifier every day to read code—Windows’ default 100% jumps get in the way, so this adds continuous zoom and a fast quick menu ([background story](https://calinrus.com/en/item/un-paso-por-detras)).
+
 [**Download 4.0.0**](https://github.com/calinrus-dev/better-magnifier/releases/tag/v4.0.0) · [Quick guide](docs/QUICK-GUIDE.md) / [Guía en español](docs/GUIA-ES.md) · [Settings & diagnostics](docs/REFERENCE.md) · [Tested configurations](docs/VALIDATION.md)
 
-[![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml)
+[![Build and tests](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calinrus-dev/better-magnifier/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/calinrus-dev/better-magnifier)](https://github.com/calinrus-dev/better-magnifier/releases/latest) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
+![Better Magnifier quick menu on Windows 11 showing zoom controls, mouse and touchpad toggles, click-to-read and compatibility checks](docs/minimenu-es.png)
 
 ## Install and start
 
